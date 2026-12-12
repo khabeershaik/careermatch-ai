@@ -1,0 +1,18 @@
+# FastAPI & Server
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+python-multipart==0.0.20
+
+# Environment & Configuration
+pydantic-settings==2.7.1
+python-dotenv==1.0.1
+
+# PDF Parsing (for upcoming backend phase)
+PyMuPDF==1.25.1
+
+# Google Gemini API (for upcoming AI phase)
+google-genai==1.0.0
+
+# Database (SQLite local / PostgreSQL production)
+sqlalchemy==2.0.37
+psycopg2-binary==2.9.10
