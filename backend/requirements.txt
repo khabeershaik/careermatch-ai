@@ -16,3 +16,7 @@ google-genai==1.0.0
 # Database (SQLite local / PostgreSQL production)
 sqlalchemy==2.0.37
 psycopg2-binary==2.9.10
+
+# Testing
+pytest==8.3.4
+httpx==0.28.1

@@ -7,6 +7,9 @@ import {
   Clock,
   ArrowRight,
   Database,
+  Loader2,
+  AlertCircle,
+  CheckCircle2,
 } from 'lucide-react';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
@@ -17,11 +20,12 @@ import ResumeUpload from '../components/analysis/ResumeUpload';
 import JobDescriptionInput, {
   MIN_JD_LENGTH,
 } from '../components/analysis/JobDescriptionInput';
+import { previewResumeAnalysis } from '../services/api';
 
 /**
  * 2. Dashboard Page
  * Provides the Resume Upload dropzone, Job Description input with validation,
- * Statistics cards, and Recent Analyses placeholder section.
+ * backend PDF extraction submission, Statistics cards, and Recent Analyses placeholder.
  */
 export default function DashboardPage({ latestSubmission, onSaveSubmission }) {
   const navigate = useNavigate();
@@ -32,15 +36,33 @@ export default function DashboardPage({ latestSubmission, onSaveSubmission }) {
   const [jobDescription, setJobDescription] = useState('');
   const [jdError, setJdError] = useState('');
 
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [submitSuccess, setSubmitSuccess] = useState('');
+
+  const handleFileChange = (file) => {
+    setResumeFile(file);
+    setSubmitError('');
+    setSubmitSuccess('');
+  };
+
   const handleJdChange = (value) => {
     setJobDescription(value);
+    setSubmitError('');
+    setSubmitSuccess('');
     if (jdError && value.trim().length >= MIN_JD_LENGTH) {
       setJdError('');
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+
+    // Prevent duplicate submissions while a request is already running
+    if (isSubmitting) return;
+
+    setSubmitError('');
+    setSubmitSuccess('');
 
     let isValid = true;
 
@@ -64,18 +86,38 @@ export default function DashboardPage({ latestSubmission, onSaveSubmission }) {
 
     if (!isValid) return;
 
-    // Store only real metadata entered by the user (no fake AI scores)
-    onSaveSubmission({
-      fileName: resumeFile.name,
-      fileSize: resumeFile.size,
-      jobRole: jobRole.trim() || 'Unspecified Role',
-      jobDescriptionLength: trimmedJd.length,
-      jobDescriptionPreview:
-        trimmedJd.length > 220 ? `${trimmedJd.slice(0, 220)}...` : trimmedJd,
-      submittedAt: new Date().toLocaleString(),
-    });
+    setIsSubmitting(true);
+    try {
+      const result = await previewResumeAnalysis({
+        resumeFile,
+        jobDescription: trimmedJd,
+        jobRole,
+      });
 
-    navigate('/results');
+      onSaveSubmission({
+        fileName: result.resume_filename,
+        fileSize: resumeFile.size,
+        resumeText: result.resume_text,
+        resumeCharCount: result.resume_char_count,
+        jobRole: result.job_role,
+        jobDescriptionLength: result.job_description_char_count,
+        jobDescriptionPreview:
+          trimmedJd.length > 220 ? `${trimmedJd.slice(0, 220)}...` : trimmedJd,
+        backendMessage: result.message,
+        submittedAt: new Date().toLocaleString(),
+      });
+
+      setSubmitSuccess(result.message);
+      navigate('/results');
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to analyze resume. Please try again.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -87,7 +129,7 @@ export default function DashboardPage({ latestSubmission, onSaveSubmission }) {
             Analyzer Dashboard
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Upload your PDF resume and paste a job description to prepare an analysis.
+            Upload your PDF resume and paste a job description to extract text and validate inputs.
           </p>
         </div>
         <Link
@@ -99,10 +141,11 @@ export default function DashboardPage({ latestSubmission, onSaveSubmission }) {
         </Link>
       </div>
 
-      {/* Phase 1 Status Notice */}
+      {/* Phase 2 Status Notice */}
       <PlaceholderBanner
-        title="Backend & Gemini AI Integration Pending"
-        description="Input validation and PDF upload selection work locally in the browser. Clicking Analyze validates your inputs and opens the Analysis Results preview—real AI scoring will be enabled once the FastAPI + Gemini backend is connected."
+        title="Phase 2 Connected — FastAPI PDF Extraction Active"
+        description="Uploading your resume and clicking Analyze Compatibility now sends your PDF and job description to the FastAPI backend for validation and PyMuPDF text extraction. Gemini AI scoring will be added in Phase 3."
+        badge="Phase 2 Backend Ready"
       />
 
       {/* Statistics Cards */}
@@ -112,7 +155,7 @@ export default function DashboardPage({ latestSubmission, onSaveSubmission }) {
           value="0"
           subtitle="Stored in database"
           icon={FileCheck2}
-          statusLabel="Awaiting Backend"
+          statusLabel="Awaiting Database"
           accent="blue"
         />
         <StatCard
@@ -124,7 +167,7 @@ export default function DashboardPage({ latestSubmission, onSaveSubmission }) {
           accent="violet"
         />
         <StatCard
-          title="Drafts Validated"
+          title="Extracted Previews"
           value={latestSubmission ? '1' : '0'}
           subtitle="Current browser session"
           icon={Clock}
@@ -150,9 +193,10 @@ export default function DashboardPage({ latestSubmission, onSaveSubmission }) {
           <form onSubmit={handleSubmit} noValidate className="space-y-6">
             <ResumeUpload
               file={resumeFile}
-              onFileChange={setResumeFile}
+              onFileChange={handleFileChange}
               error={resumeError}
               onError={setResumeError}
+              disabled={isSubmitting}
             />
 
             <JobDescriptionInput
@@ -161,15 +205,45 @@ export default function DashboardPage({ latestSubmission, onSaveSubmission }) {
               jobDescription={jobDescription}
               onJobDescriptionChange={handleJdChange}
               error={jdError}
+              disabled={isSubmitting}
             />
+
+            {submitError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-300"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                <span>{submitError}</span>
+              </div>
+            )}
+
+            {submitSuccess && (
+              <div
+                role="status"
+                className="flex items-start gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-300"
+              >
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                <span>{submitSuccess}</span>
+              </div>
+            )}
 
             <div className="flex flex-col gap-3 border-t border-slate-800 pt-5 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs text-slate-400">
-                Your files stay local during Phase 1 UI testing.
+                Resumes are processed in memory and not stored permanently.
               </p>
-              <Button type="submit" size="lg">
-                <Sparkles className="h-4 w-4" />
-                Analyze Compatibility
+              <Button type="submit" size="lg" disabled={isSubmitting}>
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Extracting Resume...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-4 w-4" />
+                    Analyze Compatibility
+                  </>
+                )}
               </Button>
             </div>
           </form>
@@ -194,20 +268,21 @@ export default function DashboardPage({ latestSubmission, onSaveSubmission }) {
               icon={Database}
               title="No saved analyses yet"
               badge="Awaiting SQLite / Supabase"
-              description="Once backend persistence is connected in the next phase, your recent resume evaluations and scores will appear here."
+              description="Once database persistence is connected in a later phase, your saved resume evaluations and scores will appear here."
             />
           </div>
 
           {latestSubmission && (
-            <div className="mt-5 rounded-xl border border-blue-500/25 bg-blue-500/5 p-4">
-              <p className="text-xs font-semibold uppercase tracking-wider text-blue-300">
-                Latest Validated Draft
+            <div className="mt-5 rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-4">
+              <p className="text-xs font-semibold uppercase tracking-wider text-emerald-300">
+                Latest Extracted Resume
               </p>
               <p className="mt-1 truncate text-sm font-medium text-white">
                 {latestSubmission.jobRole}
               </p>
               <p className="mt-0.5 truncate text-xs text-slate-400">
-                Resume: {latestSubmission.fileName}
+                {latestSubmission.fileName} &bull;{' '}
+                {latestSubmission.resumeCharCount.toLocaleString()} chars extracted
               </p>
               <Link
                 to="/results"

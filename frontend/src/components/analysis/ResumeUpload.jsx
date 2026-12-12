@@ -16,12 +16,18 @@ function formatFileSize(bytes) {
 /**
  * Reusable PDF Resume Upload dropzone with drag-and-drop and client-side validation.
  */
-export default function ResumeUpload({ file, onFileChange, error, onError }) {
+export default function ResumeUpload({
+  file,
+  onFileChange,
+  error,
+  onError,
+  disabled = false,
+}) {
   const inputRef = useRef(null);
   const [isDragging, setIsDragging] = useState(false);
 
   const validateAndSelect = (selectedFile) => {
-    if (!selectedFile) return;
+    if (!selectedFile || disabled) return;
 
     const isPdf =
       selectedFile.type === 'application/pdf' ||
@@ -130,8 +136,9 @@ export default function ResumeUpload({ file, onFileChange, error, onError }) {
 
           <button
             type="button"
+            disabled={disabled}
             onClick={handleRemove}
-            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-800 hover:text-rose-400 cursor-pointer"
+            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-800 hover:text-rose-400 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
             aria-label="Remove uploaded resume"
           >
             <X className="h-4 w-4" />
@@ -143,6 +150,7 @@ export default function ResumeUpload({ file, onFileChange, error, onError }) {
         ref={inputRef}
         type="file"
         accept=".pdf,application/pdf"
+        disabled={disabled}
         onChange={handleInputChange}
         className="hidden"
       />

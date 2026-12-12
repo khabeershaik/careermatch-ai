@@ -65,43 +65,64 @@ export default function ResultsPage({ latestSubmission }) {
         </Link>
       </div>
 
-      {/* Phase 1 Disclaimer Banner */}
+      {/* Phase 2 Disclaimer Banner */}
       <PlaceholderBanner
-        title="Phase 1 UI Preview — No AI Results Generated Yet"
-        description="To avoid fake AI outputs, every metric and recommendation slot below displays an explicit placeholder state until the FastAPI backend, PyMuPDF parser, and Google Gemini API are connected."
+        title="Resume Extraction Active — AI Scoring Coming in Phase 3"
+        description="Your uploaded PDF is now validated and extracted by the FastAPI + PyMuPDF backend. Compatibility scores, skill matching, and Gemini AI recommendations remain placeholders until Phase 3."
         badge="Awaiting Gemini API"
       />
 
-      {/* User's Actual Submitted Draft Summary (if coming from Dashboard) */}
+      {/* Extracted Resume & Validated Backend Summary */}
       {latestSubmission && (
-        <Card className="border-blue-500/25 bg-blue-500/5">
+        <Card className="border-emerald-500/25 bg-emerald-500/5 space-y-4">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-500/15 text-blue-400">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
                 <FileText className="h-5 w-5" />
               </div>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-sm font-semibold text-white">
-                    Validated Input Ready for Backend
+                    {latestSubmission.backendMessage || 'Extracted Resume Ready for AI Analysis'}
                   </h2>
-                  <Badge variant="emerald">Inputs Validated</Badge>
+                  <Badge variant="emerald">Backend Verified</Badge>
                 </div>
                 <p className="mt-1 text-xs text-slate-300">
                   <span className="text-slate-400">Target Role:</span>{' '}
                   {latestSubmission.jobRole} &bull;{' '}
                   <span className="text-slate-400">Resume:</span>{' '}
                   {latestSubmission.fileName} (
-                  {(latestSubmission.fileSize / 1024).toFixed(1)} KB)
-                </p>
-                <p className="mt-2 rounded-lg border border-slate-800 bg-slate-900/60 p-3 text-xs leading-relaxed text-slate-400">
-                  {latestSubmission.jobDescriptionPreview}
+                  {(latestSubmission.fileSize / 1024).toFixed(1)} KB) &bull;{' '}
+                  <span className="text-slate-400">Extracted:</span>{' '}
+                  {latestSubmission.resumeCharCount?.toLocaleString() ?? 0} chars &bull;{' '}
+                  <span className="text-slate-400">JD:</span>{' '}
+                  {latestSubmission.jobDescriptionLength?.toLocaleString() ?? 0} chars
                 </p>
               </div>
             </div>
             <span className="shrink-0 text-xs text-slate-400">
               {latestSubmission.submittedAt}
             </span>
+          </div>
+
+          {latestSubmission.resumeText && (
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
+                Extracted Resume Text Preview (PyMuPDF)
+              </p>
+              <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-xl border border-slate-800 bg-slate-950/70 p-4 font-sans text-xs leading-relaxed text-slate-300">
+                {latestSubmission.resumeText}
+              </pre>
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
+              Job Description Snippet
+            </p>
+            <p className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-xs leading-relaxed text-slate-400">
+              {latestSubmission.jobDescriptionPreview}
+            </p>
           </div>
         </Card>
       )}
