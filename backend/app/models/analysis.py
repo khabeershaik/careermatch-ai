@@ -1,6 +1,6 @@
-"""Pydantic response schemas for Phase 2 API endpoints."""
+"""Pydantic schemas for CareerMatch AI API endpoints and Gemini structured output."""
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class HealthResponse(BaseModel):
@@ -9,15 +9,110 @@ class HealthResponse(BaseModel):
     status: str
     phase: str
     gemini_configured: bool
+    gemini_model: str
     message: str
 
 
 class AnalyzePreviewResponse(BaseModel):
-    """Response schema for POST /api/analyze/preview (no AI scores yet)."""
+    """Response schema for POST /api/analyze/preview (Phase 2 extraction preview)."""
 
     resume_text: str
     resume_filename: str
     resume_char_count: int
     job_role: str
     job_description_char_count: int
+    message: str
+
+
+class SkillMatch(BaseModel):
+    """A skill matched between the resume and job description."""
+
+    skill: str = Field(..., description="Skill name found in both resume and job description.")
+    reason: str = Field(..., description="Brief evidence-based explanation of why it matches.")
+
+
+class MissingSkills(BaseModel):
+    """Skills requested in the job description that are missing from the resume."""
+
+    required: list[str] = Field(default_factory=list)
+    preferred: list[str] = Field(default_factory=list)
+
+
+class KeywordAnalysis(BaseModel):
+    """Keyword comparison between the job description and the resume."""
+
+    important_keywords: list[str]
+    matched_keywords: list[str]
+    missing_keywords: list[str]
+    coverage_percentage: int = Field(..., ge=0, le=100)
+
+
+class ResumeStrengths(BaseModel):
+    """Strengths identified strictly from the provided resume text."""
+
+    relevant_projects: list[str]
+    technical_skills: list[str]
+    internships_and_certifications: list[str]
+    relevant_achievements: list[str]
+
+
+class ImprovementRecommendations(BaseModel):
+    """Actionable suggestions to tailor the resume to the target role."""
+
+    general_suggestions: list[str]
+    project_description_suggestions: list[str]
+    technical_skill_highlights: list[str]
+    missing_experience_suggestions: list[str]
+
+
+class GeminiAnalysisOutput(BaseModel):
+    """Structured JSON schema expected from the Gemini API (no default values)."""
+
+    matching_skills: list[SkillMatch]
+    required_skills_matched: list[str]
+    required_skills_missing: list[str]
+    preferred_skills_matched: list[str]
+    preferred_skills_missing: list[str]
+    keyword_analysis: KeywordAnalysis
+    resume_strengths: ResumeStrengths
+    improvement_recommendations: ImprovementRecommendations
+    overall_summary: str
+    top_three_priorities: list[str]
+
+
+class CompatibilityScore(BaseModel):
+    """Backend-calculated compatibility score and transparent breakdown."""
+
+    score: int = Field(..., ge=0, le=100)
+    label: str = "Estimated Resume–Job Compatibility"
+    disclaimer: str = (
+        "This is an indicative project-generated estimate, not an official ATS "
+        "score or a guarantee of selection."
+    )
+    required_matched_count: int = Field(..., ge=0)
+    required_total_count: int = Field(..., ge=0)
+    required_coverage_percentage: int = Field(..., ge=0, le=100)
+    required_weight_applied: int = Field(..., ge=0, le=100)
+    preferred_matched_count: int = Field(..., ge=0)
+    preferred_total_count: int = Field(..., ge=0)
+    preferred_coverage_percentage: int = Field(..., ge=0, le=100)
+    preferred_weight_applied: int = Field(..., ge=0, le=100)
+
+
+class AnalyzeResponse(BaseModel):
+    """Complete structured response returned by POST /api/analyze."""
+
+    resume_filename: str
+    resume_char_count: int
+    job_role: str
+    job_description_char_count: int
+    model_used: str
+    compatibility: CompatibilityScore
+    matching_skills: list[SkillMatch]
+    missing_skills: MissingSkills
+    keyword_analysis: KeywordAnalysis
+    resume_strengths: ResumeStrengths
+    improvement_recommendations: ImprovementRecommendations
+    overall_summary: str
+    top_three_priorities: list[str]
     message: str

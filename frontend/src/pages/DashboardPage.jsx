@@ -14,20 +14,24 @@ import {
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import StatCard from '../components/ui/StatCard';
-import PlaceholderBanner from '../components/ui/PlaceholderBanner';
+import Badge from '../components/ui/Badge';
 import EmptyState from '../components/ui/EmptyState';
 import ResumeUpload from '../components/analysis/ResumeUpload';
 import JobDescriptionInput, {
   MIN_JD_LENGTH,
 } from '../components/analysis/JobDescriptionInput';
-import { previewResumeAnalysis } from '../services/api';
+import { analyzeResume } from '../services/api';
 
 /**
  * 2. Dashboard Page
  * Provides the Resume Upload dropzone, Job Description input with validation,
- * backend PDF extraction submission, Statistics cards, and Recent Analyses placeholder.
+ * Gemini AI analysis submission via POST /api/analyze, and session statistics.
  */
-export default function DashboardPage({ latestSubmission, onSaveSubmission }) {
+export default function DashboardPage({
+  latestAnalysis,
+  sessionCount,
+  onSaveAnalysis,
+}) {
   const navigate = useNavigate();
 
   const [resumeFile, setResumeFile] = useState(null);
@@ -88,22 +92,17 @@ export default function DashboardPage({ latestSubmission, onSaveSubmission }) {
 
     setIsSubmitting(true);
     try {
-      const result = await previewResumeAnalysis({
+      const result = await analyzeResume({
         resumeFile,
         jobDescription: trimmedJd,
         jobRole,
       });
 
-      onSaveSubmission({
-        fileName: result.resume_filename,
+      onSaveAnalysis({
+        ...result,
         fileSize: resumeFile.size,
-        resumeText: result.resume_text,
-        resumeCharCount: result.resume_char_count,
-        jobRole: result.job_role,
-        jobDescriptionLength: result.job_description_char_count,
         jobDescriptionPreview:
           trimmedJd.length > 220 ? `${trimmedJd.slice(0, 220)}...` : trimmedJd,
-        backendMessage: result.message,
         submittedAt: new Date().toLocaleString(),
       });
 
@@ -125,11 +124,17 @@ export default function DashboardPage({ latestSubmission, onSaveSubmission }) {
       {/* Page Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
+          <div className="mb-2 flex items-center gap-2">
+            <Badge variant="violet">
+              <Sparkles className="h-3 w-3" />
+              Gemini AI Connected
+            </Badge>
+          </div>
           <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
             Analyzer Dashboard
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Upload your PDF resume and paste a job description to extract text and validate inputs.
+            Upload your PDF resume and paste a job description for AI-powered skill matching and recommendations.
           </p>
         </div>
         <Link
@@ -141,36 +146,32 @@ export default function DashboardPage({ latestSubmission, onSaveSubmission }) {
         </Link>
       </div>
 
-      {/* Phase 2 Status Notice */}
-      <PlaceholderBanner
-        title="Phase 2 Connected — FastAPI PDF Extraction Active"
-        description="Uploading your resume and clicking Analyze Compatibility now sends your PDF and job description to the FastAPI backend for validation and PyMuPDF text extraction. Gemini AI scoring will be added in Phase 3."
-        badge="Phase 2 Backend Ready"
-      />
-
-      {/* Statistics Cards */}
+      {/* Statistics Cards (strictly real session values; no fake stats) */}
       <section className="grid gap-4 sm:grid-cols-3" aria-label="Dashboard statistics">
         <StatCard
-          title="Analyses Completed"
-          value="0"
-          subtitle="Stored in database"
+          title="Session Analyses"
+          value={String(sessionCount)}
+          subtitle="Completed this session"
           icon={FileCheck2}
-          statusLabel="Awaiting Database"
           accent="blue"
         />
         <StatCard
-          title="Average Match Score"
-          value="—"
-          subtitle="Across saved runs"
+          title="Latest Compatibility"
+          value={latestAnalysis ? `${latestAnalysis.compatibility.score}%` : '—'}
+          subtitle={
+            latestAnalysis
+              ? latestAnalysis.job_role
+              : 'Run an analysis to compute'
+          }
           icon={BarChart3}
-          statusLabel="Awaiting Gemini"
           accent="violet"
         />
         <StatCard
-          title="Extracted Previews"
-          value={latestSubmission ? '1' : '0'}
-          subtitle="Current browser session"
+          title="Saved DB Records"
+          value="0"
+          subtitle="History database"
           icon={Clock}
+          statusLabel="Phase 4 Persistence"
           accent="slate"
         />
       </section>
@@ -230,13 +231,13 @@ export default function DashboardPage({ latestSubmission, onSaveSubmission }) {
 
             <div className="flex flex-col gap-3 border-t border-slate-800 pt-5 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs text-slate-400">
-                Resumes are processed in memory and not stored permanently.
+                Resumes are processed in memory and never stored permanently.
               </p>
               <Button type="submit" size="lg" disabled={isSubmitting}>
                 {isSubmitting ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Extracting Resume...
+                    Analyzing your resume with Gemini AI...
                   </>
                 ) : (
                   <>
@@ -249,7 +250,7 @@ export default function DashboardPage({ latestSubmission, onSaveSubmission }) {
           </form>
         </Card>
 
-        {/* Recent Analyses Placeholder (1 column) */}
+        {/* Recent Analyses / Latest Session Result (1 column) */}
         <Card className="flex flex-col justify-between">
           <div>
             <div className="mb-5 flex items-center justify-between border-b border-slate-800 pb-4">
@@ -264,35 +265,42 @@ export default function DashboardPage({ latestSubmission, onSaveSubmission }) {
               </Link>
             </div>
 
-            <EmptyState
-              icon={Database}
-              title="No saved analyses yet"
-              badge="Awaiting SQLite / Supabase"
-              description="Once database persistence is connected in a later phase, your saved resume evaluations and scores will appear here."
-            />
+            {latestAnalysis ? (
+              <div className="rounded-xl border border-blue-500/25 bg-blue-500/5 p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Badge variant="emerald">Latest Result</Badge>
+                  <span className="text-lg font-bold text-white">
+                    {latestAnalysis.compatibility.score}%
+                  </span>
+                </div>
+                <p className="truncate text-sm font-semibold text-white">
+                  {latestAnalysis.job_role}
+                </p>
+                <p className="truncate text-xs text-slate-400">
+                  {latestAnalysis.resume_filename} &bull;{' '}
+                  {latestAnalysis.matching_skills.length} matched skills
+                </p>
+                <Link
+                  to="/results"
+                  className="inline-flex items-center gap-1 pt-1 text-xs font-medium text-blue-400 hover:text-blue-300"
+                >
+                  View Full Analysis
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            ) : (
+              <EmptyState
+                icon={Database}
+                title="No saved history yet"
+                badge="Database Coming Next"
+                description="Run an analysis on the left to view immediate results, or connect SQLite / Supabase in the next phase to persist history."
+              />
+            )}
           </div>
 
-          {latestSubmission && (
-            <div className="mt-5 rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-4">
-              <p className="text-xs font-semibold uppercase tracking-wider text-emerald-300">
-                Latest Extracted Resume
-              </p>
-              <p className="mt-1 truncate text-sm font-medium text-white">
-                {latestSubmission.jobRole}
-              </p>
-              <p className="mt-0.5 truncate text-xs text-slate-400">
-                {latestSubmission.fileName} &bull;{' '}
-                {latestSubmission.resumeCharCount.toLocaleString()} chars extracted
-              </p>
-              <Link
-                to="/results"
-                className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-blue-400 hover:text-blue-300"
-              >
-                Open Results Preview
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
-          )}
+          <p className="mt-5 text-[11px] leading-relaxed text-slate-500">
+            History persistence across page reloads will be added in Phase 4.
+          </p>
         </Card>
       </div>
     </div>

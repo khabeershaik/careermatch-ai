@@ -1,4 +1,4 @@
-"""FastAPI application entry point for CareerMatch AI (Phase 2)."""
+"""FastAPI application entry point for CareerMatch AI (Phase 3)."""
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
@@ -10,7 +10,7 @@ from app.api.routes import router as api_router
 
 app = FastAPI(
     title=settings.app_name,
-    version="0.2.0",
+    version="0.3.0",
     description="Backend API for CareerMatch AI – Resume & Job Description Analyzer",
 )
 
@@ -59,6 +59,6 @@ def root():
     return {
         "service": settings.app_name,
         "status": "ok",
-        "phase": "Phase 2 - PDF Extraction",
+        "phase": "Phase 3 - Gemini AI Analysis",
         "docs_url": "/docs",
     }

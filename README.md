@@ -2,8 +2,8 @@
 
 **CareerMatch AI** is an AI-powered Resume & Job Description Analyzer built to help job seekers measure compatibility, identify matching and missing skills, and receive actionable recommendations.
 
-> **Current Status — Phase 2 (Backend PDF Extraction & Frontend Connection)**
-> FastAPI backend with `GET /api/health` and `POST /api/analyze/preview` (PyMuPDF in-memory PDF extraction and input validation) connected to the React frontend. Gemini AI scoring and database persistence will be added in upcoming phases.
+> **Current Status — Phase 3 (Gemini AI Analysis & Compatibility Scoring)**
+> FastAPI backend (`GET /api/health`, `POST /api/analyze/preview`, `POST /api/analyze`) integrated with `google-genai`, PyMuPDF in-memory PDF extraction, Python-computed compatibility scoring, and the React Results Dashboard. Database persistence and history will be added in Phase 4.
 
 ---
 

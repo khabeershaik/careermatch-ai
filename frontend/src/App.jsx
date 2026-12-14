@@ -10,8 +10,14 @@ import HistoryPage from './pages/HistoryPage';
  * Root application component defining routes for all four CareerMatch AI pages.
  */
 export default function App() {
-  // Stores only the real metadata of the user's latest validated draft in Phase 1
-  const [latestSubmission, setLatestSubmission] = useState(null);
+  // Stores the latest real analysis result from the backend in this browser session
+  const [latestAnalysis, setLatestAnalysis] = useState(null);
+  const [sessionCount, setSessionCount] = useState(0);
+
+  const handleSaveAnalysis = (analysis) => {
+    setLatestAnalysis(analysis);
+    setSessionCount((count) => count + 1);
+  };
 
   return (
     <BrowserRouter>
@@ -22,14 +28,15 @@ export default function App() {
             path="/dashboard"
             element={
               <DashboardPage
-                latestSubmission={latestSubmission}
-                onSaveSubmission={setLatestSubmission}
+                latestAnalysis={latestAnalysis}
+                sessionCount={sessionCount}
+                onSaveAnalysis={handleSaveAnalysis}
               />
             }
           />
           <Route
             path="/results"
-            element={<ResultsPage latestSubmission={latestSubmission} />}
+            element={<ResultsPage latestAnalysis={latestAnalysis} />}
           />
           <Route path="/history" element={<HistoryPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

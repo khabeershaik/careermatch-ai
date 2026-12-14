@@ -8,6 +8,50 @@ const RAW_BASE_URL =
 
 export const API_BASE_URL = RAW_BASE_URL.replace(/\/+$/, '');
 
+async function postFormData(endpoint, { resumeFile, jobDescription, jobRole }) {
+  const formData = new FormData();
+  formData.append('resume', resumeFile);
+  formData.append('job_description', jobDescription);
+  if (jobRole && jobRole.trim()) {
+    formData.append('job_role', jobRole.trim());
+  }
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      method: 'POST',
+      body: formData,
+    });
+  } catch {
+    throw new Error(
+      `Network error: could not connect to the backend at ${API_BASE_URL}. Please ensure the FastAPI server is running on port 8000.`
+    );
+  }
+
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    if (response.status === 429) {
+      throw new Error(
+        payload?.detail ||
+          'Gemini API rate limit exceeded. Please wait a moment and try again.'
+      );
+    }
+
+    const detail =
+      payload?.detail ||
+      `Request failed with status ${response.status}. Please check your inputs and try again.`;
+    throw new Error(detail);
+  }
+
+  return payload;
+}
+
 /**
  * Checks whether the FastAPI backend is reachable.
  */
@@ -20,42 +64,23 @@ export async function checkBackendHealth() {
 }
 
 /**
- * Submits a PDF resume and job description via FormData to POST /api/analyze/preview.
- * Returns extracted resume text and validated metadata from the backend.
+ * Phase 2 endpoint: validates inputs and extracts PDF resume text.
  */
 export async function previewResumeAnalysis({ resumeFile, jobDescription, jobRole }) {
-  const formData = new FormData();
-  formData.append('resume', resumeFile);
-  formData.append('job_description', jobDescription);
-  if (jobRole && jobRole.trim()) {
-    formData.append('job_role', jobRole.trim());
-  }
+  return postFormData('/analyze/preview', {
+    resumeFile,
+    jobDescription,
+    jobRole,
+  });
+}
 
-  let response;
-  try {
-    response = await fetch(`${API_BASE_URL}/analyze/preview`, {
-      method: 'POST',
-      body: formData,
-    });
-  } catch {
-    throw new Error(
-      `Could not connect to the backend at ${API_BASE_URL}. Please ensure the FastAPI server is running on port 8000.`
-    );
-  }
-
-  let payload = null;
-  try {
-    payload = await response.json();
-  } catch {
-    payload = null;
-  }
-
-  if (!response.ok) {
-    const detail =
-      payload?.detail ||
-      `Request failed with status ${response.status}. Please check your inputs and try again.`;
-    throw new Error(detail);
-  }
-
-  return payload;
+/**
+ * Phase 3 endpoint: extracts PDF text and runs Gemini AI analysis + backend scoring.
+ */
+export async function analyzeResume({ resumeFile, jobDescription, jobRole }) {
+  return postFormData('/analyze', {
+    resumeFile,
+    jobDescription,
+    jobRole,
+  });
 }
