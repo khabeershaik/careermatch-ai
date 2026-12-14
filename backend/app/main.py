@@ -1,17 +1,28 @@
-"""FastAPI application entry point for CareerMatch AI (Phase 3)."""
+"""FastAPI application entry point for CareerMatch AI (Phase 4)."""
 
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.core.config import settings
 from app.api.routes import router as api_router
+from app.core.config import settings
+from app.db.database import init_db
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Initialize database tables on application startup."""
+    init_db()
+    yield
+
 
 app = FastAPI(
     title=settings.app_name,
-    version="0.3.0",
+    version="0.4.0",
     description="Backend API for CareerMatch AI – Resume & Job Description Analyzer",
+    lifespan=lifespan,
 )
 
 # Allow the configured Vite frontend origin(s) to call this API
@@ -59,6 +70,6 @@ def root():
     return {
         "service": settings.app_name,
         "status": "ok",
-        "phase": "Phase 3 - Gemini AI Analysis",
+        "phase": "Phase 4 - Database & History",
         "docs_url": "/docs",
     }

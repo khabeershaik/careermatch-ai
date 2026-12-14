@@ -1,5 +1,6 @@
 """Pydantic schemas for CareerMatch AI API endpoints and Gemini structured output."""
 
+from datetime import datetime
 from pydantic import BaseModel, Field
 
 
@@ -102,6 +103,8 @@ class CompatibilityScore(BaseModel):
 class AnalyzeResponse(BaseModel):
     """Complete structured response returned by POST /api/analyze."""
 
+    id: str
+    created_at: datetime
     resume_filename: str
     resume_char_count: int
     job_role: str
@@ -115,4 +118,54 @@ class AnalyzeResponse(BaseModel):
     improvement_recommendations: ImprovementRecommendations
     overall_summary: str
     top_three_priorities: list[str]
+    message: str
+
+
+class HistoryItemSummary(BaseModel):
+    """Compact record summary returned by GET /api/history."""
+
+    id: str
+    job_role: str
+    resume_filename: str
+    compatibility_score: int = Field(..., ge=0, le=100)
+    required_matched_count: int = Field(..., ge=0)
+    required_total_count: int = Field(..., ge=0)
+    preferred_matched_count: int = Field(..., ge=0)
+    preferred_total_count: int = Field(..., ge=0)
+    model_used: str
+    created_at: datetime
+
+
+class HistoryListResponse(BaseModel):
+    """Response schema for GET /api/history."""
+
+    items: list[HistoryItemSummary]
+    total: int
+
+
+class HistoryDetailResponse(BaseModel):
+    """Full saved analysis report returned by GET /api/history/{analysis_id}."""
+
+    id: str
+    created_at: datetime
+    resume_filename: str
+    resume_char_count: int
+    job_role: str
+    job_description: str
+    job_description_char_count: int
+    model_used: str
+    compatibility: CompatibilityScore
+    matching_skills: list[SkillMatch]
+    missing_skills: MissingSkills
+    keyword_analysis: KeywordAnalysis
+    resume_strengths: ResumeStrengths
+    improvement_recommendations: ImprovementRecommendations
+    overall_summary: str
+    top_three_priorities: list[str]
+
+
+class DeleteHistoryResponse(BaseModel):
+    """Response schema for DELETE /api/history/{analysis_id}."""
+
+    id: str
     message: str

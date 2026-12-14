@@ -8,6 +8,45 @@ const RAW_BASE_URL =
 
 export const API_BASE_URL = RAW_BASE_URL.replace(/\/+$/, '');
 
+async function parseErrorDetail(response, fallback) {
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (response.status === 429) {
+    return (
+      payload?.detail ||
+      'Gemini API rate limit exceeded. Please wait a moment and try again.'
+    );
+  }
+
+  return payload?.detail || fallback;
+}
+
+async function requestJson(endpoint, options = {}) {
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}${endpoint}`, options);
+  } catch {
+    throw new Error(
+      `Network error: could not connect to the backend at ${API_BASE_URL}. Please ensure the FastAPI server is running on port 8000.`
+    );
+  }
+
+  if (!response.ok) {
+    const detail = await parseErrorDetail(
+      response,
+      `Request failed with status ${response.status}.`
+    );
+    throw new Error(detail);
+  }
+
+  return response.json();
+}
+
 async function postFormData(endpoint, { resumeFile, jobDescription, jobRole }) {
   const formData = new FormData();
   formData.append('resume', resumeFile);
@@ -16,51 +55,17 @@ async function postFormData(endpoint, { resumeFile, jobDescription, jobRole }) {
     formData.append('job_role', jobRole.trim());
   }
 
-  let response;
-  try {
-    response = await fetch(`${API_BASE_URL}${endpoint}`, {
-      method: 'POST',
-      body: formData,
-    });
-  } catch {
-    throw new Error(
-      `Network error: could not connect to the backend at ${API_BASE_URL}. Please ensure the FastAPI server is running on port 8000.`
-    );
-  }
-
-  let payload = null;
-  try {
-    payload = await response.json();
-  } catch {
-    payload = null;
-  }
-
-  if (!response.ok) {
-    if (response.status === 429) {
-      throw new Error(
-        payload?.detail ||
-          'Gemini API rate limit exceeded. Please wait a moment and try again.'
-      );
-    }
-
-    const detail =
-      payload?.detail ||
-      `Request failed with status ${response.status}. Please check your inputs and try again.`;
-    throw new Error(detail);
-  }
-
-  return payload;
+  return requestJson(endpoint, {
+    method: 'POST',
+    body: formData,
+  });
 }
 
 /**
  * Checks whether the FastAPI backend is reachable.
  */
 export async function checkBackendHealth() {
-  const response = await fetch(`${API_BASE_URL}/health`);
-  if (!response.ok) {
-    throw new Error(`Health check failed with status ${response.status}.`);
-  }
-  return response.json();
+  return requestJson('/health');
 }
 
 /**
@@ -75,12 +80,35 @@ export async function previewResumeAnalysis({ resumeFile, jobDescription, jobRol
 }
 
 /**
- * Phase 3 endpoint: extracts PDF text and runs Gemini AI analysis + backend scoring.
+ * Phase 3 & 4 endpoint: extracts PDF text, runs Gemini AI analysis, scores, and saves to DB.
  */
 export async function analyzeResume({ resumeFile, jobDescription, jobRole }) {
   return postFormData('/analyze', {
     resumeFile,
     jobDescription,
     jobRole,
+  });
+}
+
+/**
+ * Phase 4 endpoint: fetch all saved analyses ordered newest first.
+ */
+export async function fetchAnalysisHistory() {
+  return requestJson('/history');
+}
+
+/**
+ * Phase 4 endpoint: fetch one full saved analysis report by ID.
+ */
+export async function fetchAnalysisById(analysisId) {
+  return requestJson(`/history/${encodeURIComponent(analysisId)}`);
+}
+
+/**
+ * Phase 4 endpoint: delete one saved analysis by ID.
+ */
+export async function deleteAnalysisById(analysisId) {
+  return requestJson(`/history/${encodeURIComponent(analysisId)}`, {
+    method: 'DELETE',
   });
 }

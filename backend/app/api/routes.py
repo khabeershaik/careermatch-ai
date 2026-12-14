@@ -1,16 +1,27 @@
-"""API route definitions for CareerMatch AI (Phase 3)."""
+"""API route definitions for CareerMatch AI (Phase 4)."""
 
 from typing import Optional
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.db.database import get_db
 from app.models.analysis import (
     AnalyzePreviewResponse,
     AnalyzeResponse,
+    DeleteHistoryResponse,
     HealthResponse,
+    HistoryDetailResponse,
+    HistoryListResponse,
     MissingSkills,
 )
 from app.services.gemini_service import analyze_with_gemini
+from app.services.history_service import (
+    delete_analysis,
+    get_analysis_detail,
+    list_analyses,
+    save_analysis,
+)
 from app.services.pdf_service import extract_text_from_pdf
 from app.services.scoring_service import (
     calculate_compatibility_score,
@@ -40,13 +51,13 @@ def health_check() -> HealthResponse:
     configured = settings.is_gemini_configured
     return HealthResponse(
         status="healthy",
-        phase="Phase 3 - Gemini AI Analysis",
+        phase="Phase 4 - Database & History",
         gemini_configured=configured,
         gemini_model=settings.gemini_model,
         message=(
-            "Backend API and Gemini AI configuration are ready."
+            "Backend API, database, and Gemini AI configuration are ready."
             if configured
-            else "Backend API is running, but GEMINI_API_KEY is not configured yet."
+            else "Backend API and database are running, but GEMINI_API_KEY is not configured yet."
         ),
     )
 
@@ -85,8 +96,9 @@ async def analyze_resume(
     resume: UploadFile = File(..., description="Resume file in PDF format (max 5 MB)"),
     job_description: str = Form(..., description="Target job description (min 50 characters)"),
     job_role: Optional[str] = Form(default=None, description="Optional target job title"),
+    db: Session = Depends(get_db),
 ) -> AnalyzeResponse:
-    """Phase 3 endpoint: extract PDF text, run Gemini AI analysis, and compute compatibility score."""
+    """Extract PDF text, run Gemini AI analysis, score compatibility, and save to database."""
     # 1 & 2. Validate uploaded PDF and extract text using PyMuPDF
     extracted = await extract_text_from_pdf(resume)
 
@@ -110,8 +122,22 @@ async def analyze_resume(
         preferred_missing=normalized.preferred_skills_missing,
     )
 
-    # 7. Return complete structured analysis
+    # 7. Persist analysis metadata & results (without PDF bytes or resume text)
+    saved = save_analysis(
+        db,
+        job_role=cleaned_role,
+        resume_filename=extracted.filename,
+        resume_char_count=extracted.char_count,
+        job_description=cleaned_jd,
+        job_description_char_count=len(cleaned_jd),
+        model_used=settings.gemini_model,
+        compatibility=compatibility,
+        normalized=normalized,
+    )
+
     return AnalyzeResponse(
+        id=saved.id,
+        created_at=saved.created_at,
         resume_filename=extracted.filename,
         resume_char_count=extracted.char_count,
         job_role=cleaned_role,
@@ -128,5 +154,67 @@ async def analyze_resume(
         improvement_recommendations=normalized.improvement_recommendations,
         overall_summary=normalized.overall_summary,
         top_three_priorities=normalized.top_three_priorities,
-        message="Resume analysis completed successfully.",
+        message="Resume analysis completed and saved successfully.",
+    )
+
+
+@router.get("/history", response_model=HistoryListResponse, tags=["History"])
+def get_history(db: Session = Depends(get_db)) -> HistoryListResponse:
+    """Return all saved resume analyses ordered newest first."""
+    items = list_analyses(db)
+    return HistoryListResponse(items=items, total=len(items))
+
+
+@router.get(
+    "/history/{analysis_id}",
+    response_model=HistoryDetailResponse,
+    tags=["History"],
+)
+def get_history_item(
+    analysis_id: str,
+    db: Session = Depends(get_db),
+) -> HistoryDetailResponse:
+    """Retrieve one complete saved analysis report by ID."""
+    cleaned_id = analysis_id.strip()
+    if not cleaned_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Analysis ID is required.",
+        )
+
+    detail = get_analysis_detail(db, cleaned_id)
+    if detail is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Analysis record not found.",
+        )
+    return detail
+
+
+@router.delete(
+    "/history/{analysis_id}",
+    response_model=DeleteHistoryResponse,
+    tags=["History"],
+)
+def delete_history_item(
+    analysis_id: str,
+    db: Session = Depends(get_db),
+) -> DeleteHistoryResponse:
+    """Delete one saved analysis record by ID."""
+    cleaned_id = analysis_id.strip()
+    if not cleaned_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Analysis ID is required.",
+        )
+
+    deleted = delete_analysis(db, cleaned_id)
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Analysis record not found.",
+        )
+    return DeleteHistoryResponse(
+        id=cleaned_id,
+        message="Analysis record deleted successfully.",
     )

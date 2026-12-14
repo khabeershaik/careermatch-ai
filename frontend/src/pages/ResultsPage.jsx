@@ -1,5 +1,5 @@
-import React from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -13,6 +13,8 @@ import {
   ListOrdered,
   Info,
   UploadCloud,
+  Loader2,
+  AlertCircle,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -30,6 +32,7 @@ import Card from '../components/ui/Card';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
 import EmptyState from '../components/ui/EmptyState';
+import { fetchAnalysisById } from '../services/api';
 
 function BulletList({ items, emptyText }) {
   if (!items || items.length === 0) {
@@ -62,28 +65,134 @@ function SkillChips({ items, variant = 'neutral', emptyText }) {
   );
 }
 
+function formatDateTime(isoDate) {
+  if (!isoDate) return '';
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return String(isoDate);
+  return parsed.toLocaleString();
+}
+
 /**
  * 3. Analysis Results Page
- * Displays the real Gemini + backend-scored compatibility analysis when submitted,
- * or a clear empty state if no analysis has been run in this session yet.
+ * Displays a newly created analysis OR fetches a saved report by URL ID
+ * from GET /api/history/{analysis_id}.
  */
 export default function ResultsPage({ latestAnalysis }) {
-  if (!latestAnalysis) {
+  const { analysisId } = useParams();
+
+  const [fetchedReport, setFetchedReport] = useState({
+    id: null,
+    data: null,
+    error: '',
+  });
+
+  const hasInstantMatch = Boolean(
+    analysisId && latestAnalysis && latestAnalysis.id === analysisId
+  );
+  const needsFetch = Boolean(analysisId && !hasInstantMatch);
+
+  useEffect(() => {
+    if (!needsFetch || !analysisId) return;
+
+    let cancelled = false;
+    async function loadSavedReport() {
+      try {
+        const data = await fetchAnalysisById(analysisId);
+        if (!cancelled) {
+          setFetchedReport({ id: analysisId, data, error: '' });
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setFetchedReport({
+            id: analysisId,
+            data: null,
+            error:
+              err instanceof Error
+                ? err.message
+                : 'Could not load the requested analysis report.',
+          });
+        }
+      }
+    }
+
+    loadSavedReport();
+    return () => {
+      cancelled = true;
+    };
+  }, [analysisId, needsFetch]);
+
+  const loading = Boolean(needsFetch && fetchedReport.id !== analysisId);
+  const loadError =
+    needsFetch && fetchedReport.id === analysisId ? fetchedReport.error : '';
+  const activeAnalysis = !analysisId
+    ? latestAnalysis
+    : hasInstantMatch
+    ? latestAnalysis
+    : fetchedReport.id === analysisId
+    ? fetchedReport.data
+    : null;
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-16 sm:px-6">
+        <Card className="flex flex-col items-center justify-center gap-3 p-12 text-center">
+          <Loader2 className="h-7 w-7 animate-spin text-blue-400" />
+          <p className="text-sm font-medium text-slate-200">
+            Loading saved analysis report...
+          </p>
+        </Card>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-14 sm:px-6 animate-fade-up">
+        <Card className="p-8">
+          <EmptyState
+            icon={AlertCircle}
+            badge="Report Unavailable"
+            title="Could not load analysis report"
+            description={loadError}
+            action={
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <Link to="/history">
+                  <Button variant="secondary">Back to History</Button>
+                </Link>
+                <Link to="/dashboard">
+                  <Button>New Analysis</Button>
+                </Link>
+              </div>
+            }
+          />
+        </Card>
+      </div>
+    );
+  }
+
+  if (!activeAnalysis) {
     return (
       <div className="mx-auto max-w-4xl px-4 py-14 sm:px-6 animate-fade-up">
         <Card className="p-8">
           <EmptyState
             icon={UploadCloud}
-            badge="No Analysis Yet"
-            title="No resume analysis submitted in this session"
-            description="Upload your PDF resume and paste a target job description on the Dashboard to generate your real Gemini AI skill analysis and estimated compatibility score."
+            badge="No Analysis Selected"
+            title="No resume analysis selected"
+            description="Run a new analysis on the Dashboard or open any saved report from your Analysis History."
             action={
-              <Link to="/dashboard">
-                <Button size="lg">
-                  <Sparkles className="h-4 w-4" />
-                  Go to Analyzer Dashboard
-                </Button>
-              </Link>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <Link to="/dashboard">
+                  <Button size="lg">
+                    <Sparkles className="h-4 w-4" />
+                    Go to Analyzer Dashboard
+                  </Button>
+                </Link>
+                <Link to="/history">
+                  <Button variant="secondary" size="lg">
+                    Browse Saved History
+                  </Button>
+                </Link>
+              </div>
             }
           />
         </Card>
@@ -106,8 +215,8 @@ export default function ResultsPage({ latestAnalysis }) {
     improvement_recommendations: recommendations,
     overall_summary: overallSummary,
     top_three_priorities: topThreePriorities,
-    submittedAt,
-  } = latestAnalysis;
+    created_at: createdAt,
+  } = activeAnalysis;
 
   const scoreGaugeData = [
     { name: 'Score', value: compatibility.score },
@@ -141,18 +250,26 @@ export default function ResultsPage({ latestAnalysis }) {
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <Link
-            to="/dashboard"
-            className="mb-2 inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-200"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Back to Dashboard
-          </Link>
+          <div className="mb-2 flex items-center gap-4">
+            <Link
+              to="/dashboard"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-200"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to Dashboard
+            </Link>
+            <Link
+              to="/history"
+              className="text-xs font-medium text-blue-400 hover:text-blue-300"
+            >
+              View History
+            </Link>
+          </div>
           <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
             Analysis Results
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Real-time evaluation powered by PyMuPDF, Python scoring, and {modelUsed}.
+            Evaluation powered by PyMuPDF, Python scoring, and {modelUsed}.
           </p>
         </div>
 
@@ -171,7 +288,7 @@ export default function ResultsPage({ latestAnalysis }) {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm font-semibold text-white">{jobRole}</h2>
-                <Badge variant="emerald">Analysis Complete</Badge>
+                <Badge variant="emerald">Saved Report</Badge>
               </div>
               <p className="mt-1 text-xs text-slate-300">
                 <span className="text-slate-400">Resume:</span> {fileName}
@@ -183,7 +300,9 @@ export default function ResultsPage({ latestAnalysis }) {
               </p>
             </div>
           </div>
-          <span className="text-xs text-slate-400 shrink-0">{submittedAt}</span>
+          <span className="text-xs text-slate-400 shrink-0">
+            {formatDateTime(createdAt)}
+          </span>
         </div>
       </Card>
 

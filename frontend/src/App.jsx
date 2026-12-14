@@ -7,17 +7,11 @@ import ResultsPage from './pages/ResultsPage';
 import HistoryPage from './pages/HistoryPage';
 
 /**
- * Root application component defining routes for all four CareerMatch AI pages.
+ * Root application component defining routes for all CareerMatch AI pages.
  */
 export default function App() {
-  // Stores the latest real analysis result from the backend in this browser session
+  // Holds the most recently generated analysis for instant display after /api/analyze
   const [latestAnalysis, setLatestAnalysis] = useState(null);
-  const [sessionCount, setSessionCount] = useState(0);
-
-  const handleSaveAnalysis = (analysis) => {
-    setLatestAnalysis(analysis);
-    setSessionCount((count) => count + 1);
-  };
 
   return (
     <BrowserRouter>
@@ -29,13 +23,16 @@ export default function App() {
             element={
               <DashboardPage
                 latestAnalysis={latestAnalysis}
-                sessionCount={sessionCount}
-                onSaveAnalysis={handleSaveAnalysis}
+                onSaveAnalysis={setLatestAnalysis}
               />
             }
           />
           <Route
             path="/results"
+            element={<ResultsPage latestAnalysis={latestAnalysis} />}
+          />
+          <Route
+            path="/results/:analysisId"
             element={<ResultsPage latestAnalysis={latestAnalysis} />}
           />
           <Route path="/history" element={<HistoryPage />} />
