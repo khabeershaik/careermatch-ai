@@ -1,10 +1,14 @@
-"""Backend compatibility score calculation and output normalization."""
+"""Backend compatibility score calculation and deterministic result assembly."""
 
 from app.models.analysis import (
     CompatibilityScore,
     GeminiAnalysisOutput,
+    GeminiQualitativeOutput,
     KeywordAnalysis,
+    ResumeStrengths,
+    SkillMatch,
 )
+from app.services.skill_matcher import DeterministicSkillMatch
 
 
 def deduplicate_clean(items: list[str]) -> list[str]:
@@ -112,24 +116,66 @@ def normalize_keywords(keyword_analysis: KeywordAnalysis) -> KeywordAnalysis:
     )
 
 
-def normalize_gemini_output(raw: GeminiAnalysisOutput) -> GeminiAnalysisOutput:
-    """Clean and deduplicate fields returned by Gemini before scoring."""
-    req_matched, req_missing = remove_overlap(
-        raw.required_skills_matched, raw.required_skills_missing
-    )
-    pref_matched, pref_missing = remove_overlap(
-        raw.preferred_skills_matched, raw.preferred_skills_missing
+def build_verified_analysis(
+    skill_match: DeterministicSkillMatch,
+    qualitative: GeminiQualitativeOutput,
+) -> GeminiAnalysisOutput:
+    """Combine Python's deterministic skill match with Gemini's qualitative insights.
+
+    Ensures Gemini cannot add unverified matched skills or alter skill counts.
+    """
+    reason_by_skill: dict[str, str] = {}
+    for entry in qualitative.matching_skills:
+        skill_key = entry.skill.strip().lower()
+        reason_text = entry.reason.strip()
+        if skill_key and reason_text and skill_key not in reason_by_skill:
+            reason_by_skill[skill_key] = reason_text
+
+    verified_matching_skills = [
+        SkillMatch(
+            skill=skill_name,
+            reason=reason_by_skill.get(
+                skill_name.lower(),
+                "Explicitly demonstrated in the uploaded resume text.",
+            ),
+        )
+        for skill_name in skill_match.all_matched_technical
+    ]
+
+    missing_lower = {s.lower() for s in skill_match.all_missing_technical}
+    filtered_tech_strengths = [
+        skill
+        for skill in deduplicate_clean(qualitative.resume_strengths.technical_skills)
+        if skill.lower() not in missing_lower
+    ]
+    if not filtered_tech_strengths and skill_match.all_matched_technical:
+        filtered_tech_strengths = list(skill_match.all_matched_technical)
+
+    sanitized_strengths = ResumeStrengths(
+        relevant_projects=deduplicate_clean(qualitative.resume_strengths.relevant_projects),
+        technical_skills=filtered_tech_strengths,
+        internships_and_certifications=deduplicate_clean(
+            qualitative.resume_strengths.internships_and_certifications
+        ),
+        relevant_achievements=deduplicate_clean(
+            qualitative.resume_strengths.relevant_achievements
+        ),
     )
 
     return GeminiAnalysisOutput(
-        matching_skills=raw.matching_skills,
-        required_skills_matched=req_matched,
-        required_skills_missing=req_missing,
-        preferred_skills_matched=pref_matched,
-        preferred_skills_missing=pref_missing,
-        keyword_analysis=normalize_keywords(raw.keyword_analysis),
-        resume_strengths=raw.resume_strengths,
-        improvement_recommendations=raw.improvement_recommendations,
-        overall_summary=raw.overall_summary.strip(),
-        top_three_priorities=deduplicate_clean(raw.top_three_priorities)[:3],
+        matching_skills=verified_matching_skills,
+        required_skills_matched=list(skill_match.required_matched),
+        required_skills_missing=list(skill_match.required_missing),
+        preferred_skills_matched=list(skill_match.preferred_matched),
+        preferred_skills_missing=list(skill_match.preferred_missing),
+        keyword_analysis=KeywordAnalysis(
+            important_keywords=list(skill_match.important_keywords),
+            matched_keywords=list(skill_match.matched_keywords),
+            missing_keywords=list(skill_match.missing_keywords),
+            coverage_percentage=skill_match.keyword_coverage_percentage,
+        ),
+        resume_strengths=sanitized_strengths,
+        improvement_recommendations=qualitative.improvement_recommendations,
+        overall_summary=qualitative.overall_summary.strip(),
+        top_three_priorities=deduplicate_clean(qualitative.top_three_priorities)[:3],
     )

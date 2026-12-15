@@ -10,7 +10,18 @@ class HealthResponse(BaseModel):
     status: str
     phase: str
     gemini_configured: bool
+    supabase_auth_configured: bool
     gemini_model: str
+    message: str
+
+
+class DatabaseReadinessResponse(BaseModel):
+    """Sanitized response schema for GET /api/health/db."""
+
+    status: str
+    database_connected: bool
+    dialect: str
+    auto_init_db: bool
     message: str
 
 
@@ -66,8 +77,22 @@ class ImprovementRecommendations(BaseModel):
     missing_experience_suggestions: list[str]
 
 
+class GeminiQualitativeOutput(BaseModel):
+    """Structured JSON schema requested from Gemini (qualitative fields only, no defaults).
+
+    Numerical skill counts, matched/missing lists, and compatibility scores are
+    computed deterministically in Python and cannot be altered by Gemini.
+    """
+
+    matching_skills: list[SkillMatch]
+    resume_strengths: ResumeStrengths
+    improvement_recommendations: ImprovementRecommendations
+    overall_summary: str
+    top_three_priorities: list[str]
+
+
 class GeminiAnalysisOutput(BaseModel):
-    """Structured JSON schema expected from the Gemini API (no default values)."""
+    """Combined structured analysis payload used internally for scoring and persistence."""
 
     matching_skills: list[SkillMatch]
     required_skills_matched: list[str]

@@ -1,4 +1,4 @@
-"""Database service functions for persisting and querying analysis history."""
+"""Database service functions for persisting and querying user-owned analysis history."""
 
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
@@ -20,6 +20,7 @@ from app.models.db_analysis import AnalysisRecord
 def save_analysis(
     db: Session,
     *,
+    user_id: str,
     job_role: str,
     resume_filename: str,
     resume_char_count: int,
@@ -29,8 +30,9 @@ def save_analysis(
     compatibility: CompatibilityScore,
     normalized: GeminiAnalysisOutput,
 ) -> AnalysisRecord:
-    """Persist a completed analysis without storing uploaded PDFs or resume text."""
+    """Persist a completed analysis owned by user_id without storing PDFs or resume text."""
     record = AnalysisRecord(
+        user_id=user_id,
         job_role=job_role,
         resume_filename=resume_filename,
         resume_char_count=resume_char_count,
@@ -63,9 +65,13 @@ def save_analysis(
     return record
 
 
-def list_analyses(db: Session) -> list[HistoryItemSummary]:
-    """Retrieve all saved analyses ordered newest first."""
-    stmt = select(AnalysisRecord).order_by(desc(AnalysisRecord.created_at))
+def list_analyses(db: Session, *, user_id: str) -> list[HistoryItemSummary]:
+    """Retrieve saved analyses belonging to user_id, ordered newest first."""
+    stmt = (
+        select(AnalysisRecord)
+        .where(AnalysisRecord.user_id == user_id)
+        .order_by(desc(AnalysisRecord.created_at))
+    )
     records = db.scalars(stmt).all()
     return [
         HistoryItemSummary(
@@ -84,9 +90,15 @@ def list_analyses(db: Session) -> list[HistoryItemSummary]:
     ]
 
 
-def get_analysis_detail(db: Session, analysis_id: str) -> HistoryDetailResponse | None:
-    """Retrieve one full saved analysis record by ID, or None if missing."""
-    record = db.get(AnalysisRecord, analysis_id)
+def get_analysis_detail(
+    db: Session, analysis_id: str, *, user_id: str
+) -> HistoryDetailResponse | None:
+    """Retrieve one saved analysis owned by user_id, or None if not found."""
+    stmt = select(AnalysisRecord).where(
+        AnalysisRecord.id == analysis_id,
+        AnalysisRecord.user_id == user_id,
+    )
+    record = db.scalars(stmt).first()
     if record is None:
         return None
 
@@ -124,9 +136,13 @@ def get_analysis_detail(db: Session, analysis_id: str) -> HistoryDetailResponse 
     )
 
 
-def delete_analysis(db: Session, analysis_id: str) -> bool:
-    """Delete a saved analysis by ID. Returns True if found and deleted."""
-    record = db.get(AnalysisRecord, analysis_id)
+def delete_analysis(db: Session, analysis_id: str, *, user_id: str) -> bool:
+    """Delete a saved analysis owned by user_id. Returns True if found and deleted."""
+    stmt = select(AnalysisRecord).where(
+        AnalysisRecord.id == analysis_id,
+        AnalysisRecord.user_id == user_id,
+    )
+    record = db.scalars(stmt).first()
     if record is None:
         return False
     db.delete(record)

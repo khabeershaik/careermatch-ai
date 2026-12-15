@@ -1,4 +1,4 @@
-"""FastAPI application entry point for CareerMatch AI (Phase 4)."""
+"""FastAPI application entry point for CareerMatch AI (Phase 5)."""
 
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, status
@@ -20,7 +20,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title=settings.app_name,
-    version="0.4.0",
+    version="0.5.0",
     description="Backend API for CareerMatch AI – Resume & Job Description Analyzer",
     lifespan=lifespan,
 )
@@ -70,6 +70,6 @@ def root():
     return {
         "service": settings.app_name,
         "status": "ok",
-        "phase": "Phase 4 - Database & History",
+        "phase": "Phase 5 - Authenticated User History",
         "docs_url": "/docs",
     }

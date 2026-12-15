@@ -1,14 +1,17 @@
-"""API route definitions for CareerMatch AI (Phase 4)."""
+"""API route definitions for CareerMatch AI (Phase 5 - Authenticated User History)."""
 
+import logging
 from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
+from app.core.auth import AuthenticatedUser, get_current_user
 from app.core.config import settings
-from app.db.database import get_db
+from app.db.database import check_database_readiness, get_db
 from app.models.analysis import (
     AnalyzePreviewResponse,
     AnalyzeResponse,
+    DatabaseReadinessResponse,
     DeleteHistoryResponse,
     HealthResponse,
     HistoryDetailResponse,
@@ -24,11 +27,13 @@ from app.services.history_service import (
 )
 from app.services.pdf_service import extract_text_from_pdf
 from app.services.scoring_service import (
+    build_verified_analysis,
     calculate_compatibility_score,
-    normalize_gemini_output,
 )
+from app.services.skill_matcher import match_resume_to_job_description
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 def _validate_job_description(job_description: str) -> str:
@@ -47,18 +52,45 @@ def _validate_job_description(job_description: str) -> str:
 
 @router.get("/health", response_model=HealthResponse, tags=["Health"])
 def health_check() -> HealthResponse:
-    """Health check endpoint for monitoring and local verification."""
-    configured = settings.is_gemini_configured
+    """Public health check endpoint for monitoring and local verification."""
+    gemini_ready = settings.is_gemini_configured
+    auth_ready = settings.is_supabase_url_configured
     return HealthResponse(
         status="healthy",
-        phase="Phase 4 - Database & History",
-        gemini_configured=configured,
+        phase="Phase 5 - Authenticated User History",
+        gemini_configured=gemini_ready,
+        supabase_auth_configured=auth_ready,
         gemini_model=settings.gemini_model,
         message=(
-            "Backend API, database, and Gemini AI configuration are ready."
-            if configured
-            else "Backend API and database are running, but GEMINI_API_KEY is not configured yet."
+            "Backend API, database, authentication, and Gemini AI configuration are ready."
+            if gemini_ready and auth_ready
+            else "Backend API is running. Check /api/health flags for environment readiness."
         ),
+    )
+
+
+@router.get(
+    "/health/db",
+    response_model=DatabaseReadinessResponse,
+    tags=["Health"],
+)
+def database_readiness(db: Session = Depends(get_db)) -> DatabaseReadinessResponse:
+    """Public database readiness probe executing SELECT 1 with sanitized errors."""
+    try:
+        dialect = check_database_readiness(db)
+    except Exception as exc:
+        logger.warning("Database readiness check failed (%s).", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database is currently unavailable.",
+        ) from exc
+
+    return DatabaseReadinessResponse(
+        status="ready",
+        database_connected=True,
+        dialect=dialect,
+        auto_init_db=settings.auto_init_db,
+        message="Database connection verified.",
     )
 
 
@@ -71,8 +103,9 @@ async def analyze_preview(
     resume: UploadFile = File(..., description="Resume file in PDF format (max 5 MB)"),
     job_description: str = Form(..., description="Target job description (min 50 characters)"),
     job_role: Optional[str] = Form(default=None, description="Optional target job title"),
+    _current_user: AuthenticatedUser = Depends(get_current_user),
 ) -> AnalyzePreviewResponse:
-    """Phase 2 endpoint: validate inputs and extract text from the uploaded PDF resume."""
+    """Validate inputs and extract text from the uploaded PDF resume."""
     extracted = await extract_text_from_pdf(resume)
     cleaned_jd = _validate_job_description(job_description)
     cleaned_role = (job_role or "").strip() or "Unspecified Role"
@@ -96,9 +129,10 @@ async def analyze_resume(
     resume: UploadFile = File(..., description="Resume file in PDF format (max 5 MB)"),
     job_description: str = Form(..., description="Target job description (min 50 characters)"),
     job_role: Optional[str] = Form(default=None, description="Optional target job title"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> AnalyzeResponse:
-    """Extract PDF text, run Gemini AI analysis, score compatibility, and save to database."""
+    """Extract PDF text, run Gemini AI analysis, score compatibility, and save for user."""
     # 1 & 2. Validate uploaded PDF and extract text using PyMuPDF
     extracted = await extract_text_from_pdf(resume)
 
@@ -106,25 +140,31 @@ async def analyze_resume(
     cleaned_jd = _validate_job_description(job_description)
     cleaned_role = (job_role or "").strip() or "Unspecified Role"
 
-    # 4 & 5. Send extracted content to Gemini and validate structured JSON output
-    raw_analysis = await analyze_with_gemini(
+    # 4. Deterministic Python skill extraction, matching, and compatibility scoring
+    skill_match = match_resume_to_job_description(
+        resume_text=extracted.text,
+        job_description=cleaned_jd,
+    )
+    compatibility = calculate_compatibility_score(
+        required_matched=skill_match.required_matched,
+        required_missing=skill_match.required_missing,
+        preferred_matched=skill_match.preferred_matched,
+        preferred_missing=skill_match.preferred_missing,
+    )
+
+    # 5. Send verified skill results to Gemini for qualitative explanations only
+    qualitative = await analyze_with_gemini(
         resume_text=extracted.text,
         job_description=cleaned_jd,
         job_role=cleaned_role,
+        skill_match=skill_match,
     )
-    normalized = normalize_gemini_output(raw_analysis)
+    verified = build_verified_analysis(skill_match, qualitative)
 
-    # 6. Calculate explainable compatibility score on the backend
-    compatibility = calculate_compatibility_score(
-        required_matched=normalized.required_skills_matched,
-        required_missing=normalized.required_skills_missing,
-        preferred_matched=normalized.preferred_skills_matched,
-        preferred_missing=normalized.preferred_skills_missing,
-    )
-
-    # 7. Persist analysis metadata & results (without PDF bytes or resume text)
+    # 6. Persist analysis scoped strictly to the verified authenticated user
     saved = save_analysis(
         db,
+        user_id=current_user.id,
         job_role=cleaned_role,
         resume_filename=extracted.filename,
         resume_char_count=extracted.char_count,
@@ -132,7 +172,7 @@ async def analyze_resume(
         job_description_char_count=len(cleaned_jd),
         model_used=settings.gemini_model,
         compatibility=compatibility,
-        normalized=normalized,
+        normalized=verified,
     )
 
     return AnalyzeResponse(
@@ -144,24 +184,27 @@ async def analyze_resume(
         job_description_char_count=len(cleaned_jd),
         model_used=settings.gemini_model,
         compatibility=compatibility,
-        matching_skills=normalized.matching_skills,
+        matching_skills=verified.matching_skills,
         missing_skills=MissingSkills(
-            required=normalized.required_skills_missing,
-            preferred=normalized.preferred_skills_missing,
+            required=verified.required_skills_missing,
+            preferred=verified.preferred_skills_missing,
         ),
-        keyword_analysis=normalized.keyword_analysis,
-        resume_strengths=normalized.resume_strengths,
-        improvement_recommendations=normalized.improvement_recommendations,
-        overall_summary=normalized.overall_summary,
-        top_three_priorities=normalized.top_three_priorities,
+        keyword_analysis=verified.keyword_analysis,
+        resume_strengths=verified.resume_strengths,
+        improvement_recommendations=verified.improvement_recommendations,
+        overall_summary=verified.overall_summary,
+        top_three_priorities=verified.top_three_priorities,
         message="Resume analysis completed and saved successfully.",
     )
 
 
 @router.get("/history", response_model=HistoryListResponse, tags=["History"])
-def get_history(db: Session = Depends(get_db)) -> HistoryListResponse:
-    """Return all saved resume analyses ordered newest first."""
-    items = list_analyses(db)
+def get_history(
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> HistoryListResponse:
+    """Return saved resume analyses belonging to the authenticated user, newest first."""
+    items = list_analyses(db, user_id=current_user.id)
     return HistoryListResponse(items=items, total=len(items))
 
 
@@ -172,9 +215,10 @@ def get_history(db: Session = Depends(get_db)) -> HistoryListResponse:
 )
 def get_history_item(
     analysis_id: str,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> HistoryDetailResponse:
-    """Retrieve one complete saved analysis report by ID."""
+    """Retrieve one complete saved analysis report owned by the authenticated user."""
     cleaned_id = analysis_id.strip()
     if not cleaned_id:
         raise HTTPException(
@@ -182,7 +226,7 @@ def get_history_item(
             detail="Analysis ID is required.",
         )
 
-    detail = get_analysis_detail(db, cleaned_id)
+    detail = get_analysis_detail(db, cleaned_id, user_id=current_user.id)
     if detail is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -198,9 +242,10 @@ def get_history_item(
 )
 def delete_history_item(
     analysis_id: str,
+    current_user: AuthenticatedUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> DeleteHistoryResponse:
-    """Delete one saved analysis record by ID."""
+    """Delete one saved analysis record owned by the authenticated user."""
     cleaned_id = analysis_id.strip()
     if not cleaned_id:
         raise HTTPException(
@@ -208,7 +253,7 @@ def delete_history_item(
             detail="Analysis ID is required.",
         )
 
-    deleted = delete_analysis(db, cleaned_id)
+    deleted = delete_analysis(db, cleaned_id, user_id=current_user.id)
     if not deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

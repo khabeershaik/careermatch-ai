@@ -1,4 +1,4 @@
-"""Automated tests for CareerMatch AI Phase 2 and Phase 3 API endpoints."""
+"""Automated tests for CareerMatch AI API endpoints (Phases 2, 3, and 5 auth wiring)."""
 
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -11,9 +11,8 @@ from google.genai import errors as genai_errors
 from app.core.config import settings
 from app.main import app
 from app.models.analysis import (
-    GeminiAnalysisOutput,
+    GeminiQualitativeOutput,
     ImprovementRecommendations,
-    KeywordAnalysis,
     ResumeStrengths,
     SkillMatch,
 )
@@ -37,9 +36,9 @@ def make_pdf_bytes(text: str | None = "Jane Doe - Python & React Developer") -> 
     return pdf_bytes
 
 
-def make_mock_gemini_output() -> GeminiAnalysisOutput:
-    """Structured Gemini output fixture for mocked /api/analyze tests."""
-    return GeminiAnalysisOutput(
+def make_mock_gemini_output() -> GeminiQualitativeOutput:
+    """Structured Gemini qualitative output fixture for mocked /api/analyze tests."""
+    return GeminiQualitativeOutput(
         matching_skills=[
             SkillMatch(
                 skill="Python",
@@ -49,17 +48,19 @@ def make_mock_gemini_output() -> GeminiAnalysisOutput:
                 skill="FastAPI",
                 reason="Resume includes building REST APIs with FastAPI.",
             ),
+            SkillMatch(
+                skill="React",
+                reason="Resume lists React in the technical skills section.",
+            ),
+            SkillMatch(
+                skill="REST APIs",
+                reason="Resume lists REST APIs.",
+            ),
+            SkillMatch(
+                skill="TypeScript",
+                reason="Resume lists TypeScript.",
+            ),
         ],
-        required_skills_matched=["Python", "FastAPI", "React", "REST APIs"],
-        required_skills_missing=["PostgreSQL", "Docker"],
-        preferred_skills_matched=["TypeScript"],
-        preferred_skills_missing=["AWS"],
-        keyword_analysis=KeywordAnalysis(
-            important_keywords=["Python", "FastAPI", "React", "PostgreSQL", "Docker"],
-            matched_keywords=["Python", "FastAPI", "React"],
-            missing_keywords=["PostgreSQL", "Docker"],
-            coverage_percentage=60,
-        ),
         resume_strengths=ResumeStrengths(
             relevant_projects=["Built a React + FastAPI task tracker"],
             technical_skills=["Python", "FastAPI", "React", "TypeScript"],
@@ -81,12 +82,13 @@ def make_mock_gemini_output() -> GeminiAnalysisOutput:
     )
 
 
-def test_health_endpoint():
+def test_health_endpoint_remains_public():
     response = client.get("/api/health")
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "healthy"
     assert "gemini_configured" in data
+    assert "supabase_auth_configured" in data
     assert data["gemini_model"] == settings.gemini_model
 
 
@@ -96,7 +98,7 @@ def test_gemini_configuration_defaults():
 
 
 def test_gemini_response_schema_compatible_with_sdk():
-    """Ensure GeminiAnalysisOutput has no default values rejected by google-genai t_schema."""
+    """Ensure GeminiQualitativeOutput has no default values rejected by google-genai t_schema."""
     def _has_default_key(node) -> bool:
         if isinstance(node, dict):
             if "default" in node:
@@ -106,19 +108,20 @@ def test_gemini_response_schema_compatible_with_sdk():
             return any(_has_default_key(item) for item in node)
         return False
 
-    raw_schema = GeminiAnalysisOutput.model_json_schema()
+    raw_schema = GeminiQualitativeOutput.model_json_schema()
     assert not _has_default_key(raw_schema)
 
     sdk_client = genai.Client(api_key="dummy-key-for-schema-check")
-    converted = _transformers.t_schema(sdk_client._api_client, GeminiAnalysisOutput)
+    converted = _transformers.t_schema(sdk_client._api_client, GeminiQualitativeOutput)
     assert converted is not None
     assert "matching_skills" in converted.properties
 
 
-def test_valid_pdf_preview_endpoint():
+def test_valid_pdf_preview_endpoint(user_a_headers):
     pdf_bytes = make_pdf_bytes("John Smith\nSkills: Python, FastAPI, React, Tailwind CSS")
     response = client.post(
         "/api/analyze/preview",
+        headers=user_a_headers,
         files={"resume": ("resume.pdf", pdf_bytes, "application/pdf")},
         data={"job_description": VALID_JD, "job_role": "Full-Stack Developer"},
     )
@@ -131,9 +134,10 @@ def test_valid_pdf_preview_endpoint():
     assert data["job_description_char_count"] == len(VALID_JD)
 
 
-def test_invalid_file_type_extension():
+def test_invalid_file_type_extension(user_a_headers):
     response = client.post(
         "/api/analyze/preview",
+        headers=user_a_headers,
         files={"resume": ("notes.txt", b"Plain text resume", "text/plain")},
         data={"job_description": VALID_JD},
     )
@@ -141,9 +145,10 @@ def test_invalid_file_type_extension():
     assert "pdf" in response.json()["detail"].lower()
 
 
-def test_empty_pdf():
+def test_empty_pdf(user_a_headers):
     response = client.post(
         "/api/analyze/preview",
+        headers=user_a_headers,
         files={"resume": ("empty.pdf", b"", "application/pdf")},
         data={"job_description": VALID_JD},
     )
@@ -151,10 +156,11 @@ def test_empty_pdf():
     assert "empty" in response.json()["detail"].lower()
 
 
-def test_pdf_larger_than_5mb():
+def test_pdf_larger_than_5mb(user_a_headers):
     oversized_bytes = b"%PDF-1.4\n" + (b"0" * (5 * 1024 * 1024 + 100))
     response = client.post(
         "/api/analyze/preview",
+        headers=user_a_headers,
         files={"resume": ("large.pdf", oversized_bytes, "application/pdf")},
         data={"job_description": VALID_JD},
     )
@@ -162,10 +168,11 @@ def test_pdf_larger_than_5mb():
     assert "5 mb" in response.json()["detail"].lower()
 
 
-def test_job_description_too_short():
+def test_job_description_too_short(user_a_headers):
     pdf_bytes = make_pdf_bytes()
     response = client.post(
         "/api/analyze/preview",
+        headers=user_a_headers,
         files={"resume": ("resume.pdf", pdf_bytes, "application/pdf")},
         data={"job_description": "Too short"},
     )
@@ -173,10 +180,11 @@ def test_job_description_too_short():
     assert "50" in response.json()["detail"]
 
 
-def test_corrupted_pdf():
+def test_corrupted_pdf(user_a_headers):
     corrupted_bytes = b"%PDF-1.4\n%corrupted-content-without-valid-xref-or-pages"
     response = client.post(
         "/api/analyze/preview",
+        headers=user_a_headers,
         files={"resume": ("broken.pdf", corrupted_bytes, "application/pdf")},
         data={"job_description": VALID_JD},
     )
@@ -184,10 +192,11 @@ def test_corrupted_pdf():
     assert "corrupted" in response.json()["detail"].lower()
 
 
-def test_scanned_pdf_without_text():
+def test_scanned_pdf_without_text(user_a_headers):
     blank_pdf_bytes = make_pdf_bytes(text=None)
     response = client.post(
         "/api/analyze/preview",
+        headers=user_a_headers,
         files={"resume": ("scanned.pdf", blank_pdf_bytes, "application/pdf")},
         data={"job_description": VALID_JD},
     )
@@ -195,9 +204,10 @@ def test_scanned_pdf_without_text():
     assert "scanned" in response.json()["detail"].lower()
 
 
-def test_analyze_rejects_invalid_pdf():
+def test_analyze_rejects_invalid_pdf(user_a_headers):
     response = client.post(
         "/api/analyze",
+        headers=user_a_headers,
         files={"resume": ("notes.txt", b"not a pdf", "text/plain")},
         data={"job_description": VALID_JD},
     )
@@ -205,11 +215,12 @@ def test_analyze_rejects_invalid_pdf():
     assert "pdf" in response.json()["detail"].lower()
 
 
-def test_analyze_missing_api_key(monkeypatch):
+def test_analyze_missing_api_key(monkeypatch, user_a_headers):
     monkeypatch.setattr(settings, "gemini_api_key", "")
     pdf_bytes = make_pdf_bytes()
     response = client.post(
         "/api/analyze",
+        headers=user_a_headers,
         files={"resume": ("resume.pdf", pdf_bytes, "application/pdf")},
         data={"job_description": VALID_JD},
     )
@@ -218,7 +229,7 @@ def test_analyze_missing_api_key(monkeypatch):
     assert "gemini_api_key" in detail.lower()
 
 
-def test_analyze_success_with_mocked_gemini(monkeypatch):
+def test_analyze_success_with_mocked_gemini(monkeypatch, user_a_headers):
     monkeypatch.setattr(settings, "gemini_api_key", "fake-test-key-for-mock")
     mock_output = make_mock_gemini_output()
     pdf_bytes = make_pdf_bytes(
@@ -231,6 +242,7 @@ def test_analyze_success_with_mocked_gemini(monkeypatch):
     ):
         response = client.post(
             "/api/analyze",
+            headers=user_a_headers,
             files={"resume": ("jane_resume.pdf", pdf_bytes, "application/pdf")},
             data={"job_description": VALID_JD, "job_role": "Full-Stack Developer"},
         )
@@ -241,15 +253,15 @@ def test_analyze_success_with_mocked_gemini(monkeypatch):
     # Required: 4/6 * 70 = 46.67; Preferred: 1/2 * 30 = 15 -> 61.67 -> 62
     assert data["compatibility"]["score"] == 62
     assert data["compatibility"]["label"] == "Estimated Resume–Job Compatibility"
-    assert len(data["matching_skills"]) == 2
+    assert len(data["matching_skills"]) == 5
     assert data["missing_skills"]["required"] == ["PostgreSQL", "Docker"]
     assert data["missing_skills"]["preferred"] == ["AWS"]
-    assert data["keyword_analysis"]["coverage_percentage"] == 60
+    assert data["keyword_analysis"]["coverage_percentage"] == 62
     assert len(data["top_three_priorities"]) == 3
     assert "fake-test-key-for-mock" not in response.text
 
 
-def test_analyze_handles_gemini_rate_limit(monkeypatch):
+def test_analyze_handles_gemini_rate_limit(monkeypatch, user_a_headers):
     secret = "secret-key-should-never-leak"
     monkeypatch.setattr(settings, "gemini_api_key", secret)
     pdf_bytes = make_pdf_bytes()
@@ -264,6 +276,7 @@ def test_analyze_handles_gemini_rate_limit(monkeypatch):
     ):
         response = client.post(
             "/api/analyze",
+            headers=user_a_headers,
             files={"resume": ("resume.pdf", pdf_bytes, "application/pdf")},
             data={"job_description": VALID_JD},
         )
@@ -274,7 +287,7 @@ def test_analyze_handles_gemini_rate_limit(monkeypatch):
     assert secret not in detail
 
 
-def test_analyze_handles_gemini_timeout(monkeypatch):
+def test_analyze_handles_gemini_timeout(monkeypatch, user_a_headers):
     monkeypatch.setattr(settings, "gemini_api_key", "fake-test-key-for-mock")
     pdf_bytes = make_pdf_bytes()
 
@@ -284,6 +297,7 @@ def test_analyze_handles_gemini_timeout(monkeypatch):
     ):
         response = client.post(
             "/api/analyze",
+            headers=user_a_headers,
             files={"resume": ("resume.pdf", pdf_bytes, "application/pdf")},
             data={"job_description": VALID_JD},
         )
@@ -292,7 +306,7 @@ def test_analyze_handles_gemini_timeout(monkeypatch):
     assert "timed out" in response.json()["detail"].lower()
 
 
-def test_analyze_handles_gemini_model_not_found(monkeypatch):
+def test_analyze_handles_gemini_model_not_found(monkeypatch, user_a_headers):
     secret = "secret-key-should-never-leak"
     monkeypatch.setattr(settings, "gemini_api_key", secret)
     monkeypatch.setattr(settings, "gemini_model", "deprecated-model")
@@ -308,6 +322,7 @@ def test_analyze_handles_gemini_model_not_found(monkeypatch):
     ):
         response = client.post(
             "/api/analyze",
+            headers=user_a_headers,
             files={"resume": ("resume.pdf", pdf_bytes, "application/pdf")},
             data={"job_description": VALID_JD},
         )
@@ -318,7 +333,7 @@ def test_analyze_handles_gemini_model_not_found(monkeypatch):
     assert secret not in detail
 
 
-def test_analyze_handles_malformed_gemini_response(monkeypatch):
+def test_analyze_handles_malformed_gemini_response(monkeypatch, user_a_headers):
     monkeypatch.setattr(settings, "gemini_api_key", "fake-test-key-for-mock")
     pdf_bytes = make_pdf_bytes()
 
@@ -328,6 +343,7 @@ def test_analyze_handles_malformed_gemini_response(monkeypatch):
     ):
         response = client.post(
             "/api/analyze",
+            headers=user_a_headers,
             files={"resume": ("resume.pdf", pdf_bytes, "application/pdf")},
             data={"job_description": VALID_JD},
         )
