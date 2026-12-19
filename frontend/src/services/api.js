@@ -9,7 +9,14 @@ import { supabase } from '../lib/supabase.js';
 const RAW_BASE_URL =
   import.meta.env?.VITE_API_BASE_URL || 'http://localhost:8000/api';
 
-export const API_BASE_URL = RAW_BASE_URL.replace(/\/+$/, '');
+export function normalizeApiBaseUrl(rawUrl) {
+  const cleaned = String(rawUrl || 'http://localhost:8000/api')
+    .trim()
+    .replace(/\/+$/, '');
+  return cleaned.endsWith('/api') ? cleaned : `${cleaned}/api`;
+}
+
+export const API_BASE_URL = normalizeApiBaseUrl(RAW_BASE_URL);
 
 async function parseErrorDetail(response, fallback) {
   let payload = null;
@@ -76,7 +83,7 @@ async function fetchWithHeaders(endpoint, options, token) {
     });
   } catch {
     throw new Error(
-      `Network error: could not connect to the backend at ${API_BASE_URL}. Please ensure the FastAPI server is running on port 8000.`
+      'Network error: could not reach the server. Please check your connection and try again.'
     );
   }
 }

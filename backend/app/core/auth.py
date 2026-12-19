@@ -90,6 +90,7 @@ def verify_supabase_token(token: str) -> AuthenticatedUser:
                 audience=settings.supabase_jwt_audience,
                 issuer=settings.supabase_issuer,
                 options=decode_options,
+                leeway=10,
             )
         elif alg == "HS256":
             if not settings.is_supabase_jwt_secret_configured:
@@ -101,6 +102,7 @@ def verify_supabase_token(token: str) -> AuthenticatedUser:
                 audience=settings.supabase_jwt_audience,
                 issuer=settings.supabase_issuer,
                 options=decode_options,
+                leeway=10,
             )
         else:
             raise _unauthorized("Invalid authentication token.")

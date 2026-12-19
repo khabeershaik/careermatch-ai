@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Sparkles,
@@ -40,6 +40,14 @@ function formatShortDate(isoDate) {
  */
 export default function DashboardPage({ latestAnalysis, onSaveAnalysis }) {
   const navigate = useNavigate();
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const [resumeFile, setResumeFile] = useState(null);
   const [resumeError, setResumeError] = useState('');
@@ -136,6 +144,8 @@ export default function DashboardPage({ latestAnalysis, onSaveAnalysis }) {
         jobRole,
       });
 
+      if (!isMountedRef.current) return;
+
       onSaveAnalysis({
         ...result,
         fileSize: resumeFile.size,
@@ -144,13 +154,16 @@ export default function DashboardPage({ latestAnalysis, onSaveAnalysis }) {
       setSubmitSuccess(result.message);
       navigate(`/results/${result.id}`);
     } catch (err) {
+      if (!isMountedRef.current) return;
       setSubmitError(
         err instanceof Error
           ? err.message
           : 'Failed to analyze resume. Please try again.'
       );
     } finally {
-      setIsSubmitting(false);
+      if (isMountedRef.current) {
+        setIsSubmitting(false);
+      }
     }
   };
 
@@ -177,7 +190,7 @@ export default function DashboardPage({ latestAnalysis, onSaveAnalysis }) {
           <div className="mb-2 flex items-center gap-2">
             <Badge variant="violet">
               <Sparkles className="h-3 w-3" />
-              Gemini AI + History Connected
+              Resume Compatibility Analyzer
             </Badge>
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">

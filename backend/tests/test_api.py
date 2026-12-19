@@ -350,3 +350,154 @@ def test_analyze_handles_malformed_gemini_response(monkeypatch, user_a_headers):
 
     assert response.status_code == 502
     assert "unexpected response format" in response.json()["detail"].lower()
+
+
+def test_job_description_exceeds_max_length_returns_422(user_a_headers):
+    oversized_jd = "Python FastAPI React " * 1000  # 21,000 chars > 20,000 limit
+    pdf_bytes = make_pdf_bytes()
+
+    with patch("app.api.routes.analyze_with_gemini") as mock_gemini, patch(
+        "app.api.routes.save_analysis"
+    ) as mock_save:
+        preview_resp = client.post(
+            "/api/analyze/preview",
+            headers=user_a_headers,
+            files={"resume": ("resume.pdf", pdf_bytes, "application/pdf")},
+            data={"job_description": oversized_jd},
+        )
+        analyze_resp = client.post(
+            "/api/analyze",
+            headers=user_a_headers,
+            files={"resume": ("resume.pdf", pdf_bytes, "application/pdf")},
+            data={"job_description": oversized_jd},
+        )
+
+    assert preview_resp.status_code == 422
+    assert "20000" in preview_resp.json()["detail"]
+    assert analyze_resp.status_code == 422
+    assert "20000" in analyze_resp.json()["detail"]
+    mock_gemini.assert_not_called()
+    mock_save.assert_not_called()
+
+
+def test_job_role_exceeds_max_length_returns_422(user_a_headers):
+    long_role = "R" * 256
+    pdf_bytes = make_pdf_bytes()
+
+    with patch("app.api.routes.analyze_with_gemini") as mock_gemini, patch(
+        "app.api.routes.save_analysis"
+    ) as mock_save:
+        preview_resp = client.post(
+            "/api/analyze/preview",
+            headers=user_a_headers,
+            files={"resume": ("resume.pdf", pdf_bytes, "application/pdf")},
+            data={"job_description": VALID_JD, "job_role": long_role},
+        )
+        analyze_resp = client.post(
+            "/api/analyze",
+            headers=user_a_headers,
+            files={"resume": ("resume.pdf", pdf_bytes, "application/pdf")},
+            data={"job_description": VALID_JD, "job_role": long_role},
+        )
+
+    assert preview_resp.status_code == 422
+    assert "255" in preview_resp.json()["detail"]
+    assert analyze_resp.status_code == 422
+    assert "255" in analyze_resp.json()["detail"]
+    mock_gemini.assert_not_called()
+    mock_save.assert_not_called()
+
+
+def test_resume_filename_sanitized_to_basename(user_a_headers):
+    pdf_bytes = make_pdf_bytes("Jane Doe - Python")
+
+    posix_resp = client.post(
+        "/api/analyze/preview",
+        headers=user_a_headers,
+        files={"resume": ("../../etc/passwd/my_resume.pdf", pdf_bytes, "application/pdf")},
+        data={"job_description": VALID_JD},
+    )
+    windows_resp = client.post(
+        "/api/analyze/preview",
+        headers=user_a_headers,
+        files={"resume": (r"C:\Users\Alice\Documents\final_cv.pdf", pdf_bytes, "application/pdf")},
+        data={"job_description": VALID_JD},
+    )
+
+    assert posix_resp.status_code == 200
+    assert posix_resp.json()["resume_filename"] == "my_resume.pdf"
+    assert windows_resp.status_code == 200
+    assert windows_resp.json()["resume_filename"] == "final_cv.pdf"
+
+
+def test_resume_filename_exceeds_max_length_returns_422(user_a_headers):
+    long_filename = ("a" * 252) + ".pdf"  # 256 chars > 255 limit
+    pdf_bytes = make_pdf_bytes()
+
+    with patch("app.api.routes.analyze_with_gemini") as mock_gemini, patch(
+        "app.api.routes.save_analysis"
+    ) as mock_save:
+        preview_resp = client.post(
+            "/api/analyze/preview",
+            headers=user_a_headers,
+            files={"resume": (long_filename, pdf_bytes, "application/pdf")},
+            data={"job_description": VALID_JD},
+        )
+        analyze_resp = client.post(
+            "/api/analyze",
+            headers=user_a_headers,
+            files={"resume": (long_filename, pdf_bytes, "application/pdf")},
+            data={"job_description": VALID_JD},
+        )
+
+    assert preview_resp.status_code == 422
+    assert "255" in preview_resp.json()["detail"]
+    assert analyze_resp.status_code == 422
+    assert "255" in analyze_resp.json()["detail"]
+    mock_gemini.assert_not_called()
+    mock_save.assert_not_called()
+
+
+def test_boundary_max_lengths_accepted(user_a_headers):
+    pdf_bytes = make_pdf_bytes("Jane Doe - Python FastAPI")
+    max_role = "E" * 255
+    max_filename = ("f" * 251) + ".pdf"  # exactly 255 chars
+    max_jd = "Python FastAPI React " * 952 + "x" * 8  # exactly 20,000 chars
+    assert len(max_jd) == 20_000
+
+    response = client.post(
+        "/api/analyze/preview",
+        headers=user_a_headers,
+        files={"resume": (f"dir/sub/{max_filename}", pdf_bytes, "application/pdf")},
+        data={"job_description": max_jd, "job_role": max_role},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["job_role"] == max_role
+    assert data["resume_filename"] == max_filename
+    assert data["job_description_char_count"] == 20_000
+
+
+def test_unhandled_exception_handler_logs_error_and_returns_generic_500(
+    caplog, user_a_headers
+):
+    secret_detail = "internal-db-secret-failure-12345"
+    safe_client = TestClient(app, raise_server_exceptions=False)
+
+    with caplog.at_level("ERROR", logger="app.main"), patch(
+        "app.api.routes.list_analyses",
+        side_effect=RuntimeError(secret_detail),
+    ):
+        response = safe_client.get("/api/history", headers=user_a_headers)
+
+    assert response.status_code == 500
+    assert response.json() == {
+        "detail": "An unexpected server error occurred. Please try again."
+    }
+    assert secret_detail not in response.text
+    assert "Traceback" not in response.text
+    assert any(
+        record.message == "Unhandled server error." and record.exc_info is not None
+        for record in caplog.records
+    )

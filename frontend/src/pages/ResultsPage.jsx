@@ -365,7 +365,7 @@ export default function ResultsPage({ latestAnalysis }) {
                 Coverage Breakdown (%)
               </h2>
             </div>
-            <Badge variant="blue">Python Computed</Badge>
+            <Badge variant="blue">Deterministic Scoring</Badge>
           </div>
 
           <div className="h-60 w-full">

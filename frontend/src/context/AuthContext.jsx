@@ -2,6 +2,17 @@ import React, { useEffect, useState } from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { AuthContext } from './useAuth';
 
+function formatAuthError(authError) {
+  const rawMessage = authError?.message || 'Authentication failed. Please try again.';
+  if (
+    authError?.status === 429 ||
+    /rate limit|too many requests|after \d+ seconds/i.test(rawMessage)
+  ) {
+    return 'Too many signup or auth email attempts (Supabase rate limit reached). Please wait a few minutes, or log in with an existing account.';
+  }
+  return rawMessage;
+}
+
 /**
  * Provides Supabase session, user, loading, error, and auth actions
  * (signUp, signIn, signOut) to the React component tree.
@@ -62,8 +73,9 @@ export function AuthProvider({ children }) {
     });
 
     if (signUpError) {
-      setError(signUpError.message);
-      throw new Error(signUpError.message);
+      const friendlyMessage = formatAuthError(signUpError);
+      setError(friendlyMessage);
+      throw new Error(friendlyMessage);
     }
 
     return data;
@@ -84,8 +96,9 @@ export function AuthProvider({ children }) {
     });
 
     if (signInError) {
-      setError(signInError.message);
-      throw new Error(signInError.message);
+      const friendlyMessage = formatAuthError(signInError);
+      setError(friendlyMessage);
+      throw new Error(friendlyMessage);
     }
 
     return data;

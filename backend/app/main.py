@@ -1,6 +1,7 @@
 """FastAPI application entry point for CareerMatch AI (Phase 5)."""
 
 from contextlib import asynccontextmanager
+import logging
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,6 +10,8 @@ from fastapi.responses import JSONResponse
 from app.api.routes import router as api_router
 from app.core.config import settings
 from app.db.database import init_db
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -55,6 +58,7 @@ async def validation_exception_handler(
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(_request: Request, _exc: Exception) -> JSONResponse:
     """Catch unexpected server errors without leaking internal details."""
+    logger.exception("Unhandled server error.")
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={"detail": "An unexpected server error occurred. Please try again."},

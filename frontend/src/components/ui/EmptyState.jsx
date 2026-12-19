@@ -2,13 +2,13 @@ import React from 'react';
 import Badge from './Badge';
 
 /**
- * Reusable dashed placeholder/empty state for sections awaiting backend data.
+ * Reusable empty state component for sections with no data to display.
  */
 export default function EmptyState({
   icon: Icon,
   title,
   description,
-  badge = 'Awaiting Backend Integration',
+  badge = 'No Data Yet',
   action,
 }) {
   return (

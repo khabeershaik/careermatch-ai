@@ -176,6 +176,71 @@ def test_expired_token_returns_401(monkeypatch):
     assert "expired" in response.json()["detail"].lower()
 
 
+def test_jwt_clock_skew_leeway_tolerance(monkeypatch):
+    monkeypatch.setattr(settings, "supabase_url", TEST_SUPABASE_URL)
+    monkeypatch.setattr(settings, "supabase_jwt_secret", TEST_HS256_SECRET)
+
+    now = datetime.now(timezone.utc)
+    within_leeway_exp = int((now - timedelta(seconds=5)).timestamp())
+    beyond_leeway_exp = int((now - timedelta(seconds=15)).timestamp())
+
+    private_key, public_key = _generate_ec_keypair()
+    es256_within = jwt.encode(
+        _base_claims(exp=within_leeway_exp),
+        private_key,
+        algorithm="ES256",
+        headers={"kid": "test-ec-key"},
+    )
+    es256_beyond = jwt.encode(
+        _base_claims(exp=beyond_leeway_exp),
+        private_key,
+        algorithm="ES256",
+        headers={"kid": "test-ec-key"},
+    )
+
+    mock_jwk_client = SimpleNamespace(
+        get_signing_key_from_jwt=lambda _tok: SimpleNamespace(key=public_key)
+    )
+    with patch.object(auth_module, "_get_jwk_client", return_value=mock_jwk_client):
+        assert (
+            auth_client.get(
+                "/protected",
+                headers={"Authorization": f"Bearer {es256_within}"},
+            ).status_code
+            == 200
+        )
+        expired_resp = auth_client.get(
+            "/protected",
+            headers={"Authorization": f"Bearer {es256_beyond}"},
+        )
+        assert expired_resp.status_code == 401
+        assert "expired" in expired_resp.json()["detail"].lower()
+
+    hs256_within = jwt.encode(
+        _base_claims(exp=within_leeway_exp),
+        TEST_HS256_SECRET,
+        algorithm="HS256",
+    )
+    hs256_beyond = jwt.encode(
+        _base_claims(exp=beyond_leeway_exp),
+        TEST_HS256_SECRET,
+        algorithm="HS256",
+    )
+    assert (
+        auth_client.get(
+            "/protected",
+            headers={"Authorization": f"Bearer {hs256_within}"},
+        ).status_code
+        == 200
+    )
+    hs256_expired_resp = auth_client.get(
+        "/protected",
+        headers={"Authorization": f"Bearer {hs256_beyond}"},
+    )
+    assert hs256_expired_resp.status_code == 401
+    assert "expired" in hs256_expired_resp.json()["detail"].lower()
+
+
 def test_invalid_signature_returns_401(monkeypatch):
     monkeypatch.setattr(settings, "supabase_url", TEST_SUPABASE_URL)
     signer_private, _ = _generate_ec_keypair()

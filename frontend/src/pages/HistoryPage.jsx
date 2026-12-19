@@ -41,7 +41,7 @@ function getScoreBadgeVariant(score) {
  * Fetches persisted analyses from GET /api/history, supports search filtering,
  * viewing full reports (/results/:id), and deleting records with confirmation.
  */
-export default function HistoryPage() {
+export default function HistoryPage({ onDeleteAnalysis }) {
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -107,6 +107,7 @@ export default function HistoryPage() {
     try {
       const res = await deleteAnalysisById(targetId);
       setRecords((prev) => prev.filter((item) => item.id !== targetId));
+      onDeleteAnalysis?.(targetId);
       setSuccessMessage(res.message || 'Analysis record deleted.');
       setPendingDelete(null);
     } catch (err) {

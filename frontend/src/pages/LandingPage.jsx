@@ -98,9 +98,9 @@ export default function LandingPage() {
               <ArrowRight className="h-4 w-4" />
             </Button>
           </Link>
-          <Link to="/results">
+          <Link to="/login">
             <Button variant="secondary" size="lg">
-              Preview Results Layout
+              Log In
             </Button>
           </Link>
         </div>
@@ -189,7 +189,7 @@ export default function LandingPage() {
           </h2>
           <p className="mx-auto mt-3 max-w-xl text-sm text-slate-400">
             Head to the Dashboard to upload your PDF resume, paste a job
-            description, and validate your inputs.
+            description, and get your compatibility report.
           </p>
           <div className="mt-6">
             <Link to="/dashboard">

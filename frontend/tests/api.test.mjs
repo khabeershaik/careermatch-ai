@@ -7,6 +7,7 @@ import {
   deleteAnalysisById,
   fetchAnalysisById,
   fetchAnalysisHistory,
+  normalizeApiBaseUrl,
   requestJson,
 } from '../src/services/api.js';
 
@@ -202,4 +203,23 @@ test('preserves 429 rate limit detail without signing out', async () => {
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('normalizeApiBaseUrl ensures /api prefix is always present', () => {
+  assert.equal(
+    normalizeApiBaseUrl('https://api.example.com'),
+    'https://api.example.com/api'
+  );
+  assert.equal(
+    normalizeApiBaseUrl('https://api.example.com/'),
+    'https://api.example.com/api'
+  );
+  assert.equal(
+    normalizeApiBaseUrl('https://api.example.com/api'),
+    'https://api.example.com/api'
+  );
+  assert.equal(
+    normalizeApiBaseUrl('  https://api.example.com/api/  '),
+    'https://api.example.com/api'
+  );
 });

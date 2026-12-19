@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 
 
 def _validate_job_description(job_description: str) -> str:
-    """Trim and enforce minimum length for job description text."""
+    """Trim and enforce minimum and maximum length for job description text."""
     cleaned_jd = job_description.strip()
     if len(cleaned_jd) < settings.min_job_description_length:
         raise HTTPException(
@@ -47,7 +47,29 @@ def _validate_job_description(job_description: str) -> str:
                 f"characters (received {len(cleaned_jd)})."
             ),
         )
+    if len(cleaned_jd) > settings.max_job_description_length:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                f"Job description must not exceed {settings.max_job_description_length} "
+                f"characters (received {len(cleaned_jd)})."
+            ),
+        )
     return cleaned_jd
+
+
+def _validate_job_role(job_role: Optional[str]) -> str:
+    """Trim job role, enforce maximum length, and default blank input."""
+    cleaned_role = (job_role or "").strip()
+    if len(cleaned_role) > settings.max_job_role_length:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                f"Job role must not exceed {settings.max_job_role_length} "
+                f"characters (received {len(cleaned_role)})."
+            ),
+        )
+    return cleaned_role or "Unspecified Role"
 
 
 @router.get("/health", response_model=HealthResponse, tags=["Health"])
@@ -106,9 +128,9 @@ async def analyze_preview(
     _current_user: AuthenticatedUser = Depends(get_current_user),
 ) -> AnalyzePreviewResponse:
     """Validate inputs and extract text from the uploaded PDF resume."""
-    extracted = await extract_text_from_pdf(resume)
     cleaned_jd = _validate_job_description(job_description)
-    cleaned_role = (job_role or "").strip() or "Unspecified Role"
+    cleaned_role = _validate_job_role(job_role)
+    extracted = await extract_text_from_pdf(resume)
 
     return AnalyzePreviewResponse(
         resume_text=extracted.text,
@@ -133,12 +155,12 @@ async def analyze_resume(
     db: Session = Depends(get_db),
 ) -> AnalyzeResponse:
     """Extract PDF text, run Gemini AI analysis, score compatibility, and save for user."""
-    # 1 & 2. Validate uploaded PDF and extract text using PyMuPDF
-    extracted = await extract_text_from_pdf(resume)
-
-    # 3. Validate job description
+    # 1. Validate text inputs before PDF parsing, AI processing, or persistence
     cleaned_jd = _validate_job_description(job_description)
-    cleaned_role = (job_role or "").strip() or "Unspecified Role"
+    cleaned_role = _validate_job_role(job_role)
+
+    # 2. Validate uploaded PDF and extract text using PyMuPDF
+    extracted = await extract_text_from_pdf(resume)
 
     # 4. Deterministic Python skill extraction, matching, and compatibility scoring
     skill_match = match_resume_to_job_description(

@@ -4,6 +4,7 @@ All processing happens strictly in memory—uploaded files are never saved to di
 """
 
 from dataclasses import dataclass
+from typing import Optional
 import fitz  # PyMuPDF
 from fastapi import HTTPException, UploadFile, status
 
@@ -25,9 +26,17 @@ class ExtractedResume:
     char_count: int
 
 
+def sanitize_pdf_filename(raw_filename: Optional[str]) -> str:
+    """Strip directory components (POSIX and Windows) to return a safe basename."""
+    cleaned = (raw_filename or "").strip()
+    if not cleaned:
+        return ""
+    return cleaned.replace("\\", "/").rsplit("/", 1)[-1].strip()
+
+
 async def extract_text_from_pdf(upload_file: UploadFile) -> ExtractedResume:
     """Validate an uploaded PDF file in memory and extract its text using PyMuPDF."""
-    filename = (upload_file.filename or "").strip()
+    filename = sanitize_pdf_filename(upload_file.filename)
     if not filename:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -38,6 +47,15 @@ async def extract_text_from_pdf(upload_file: UploadFile) -> ExtractedResume:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid file type. Only PDF (.pdf) files are accepted.",
+        )
+
+    if len(filename) > settings.max_resume_filename_length:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                f"Resume filename must not exceed {settings.max_resume_filename_length} "
+                f"characters (received {len(filename)})."
+            ),
         )
 
     content_type = (upload_file.content_type or "").lower()

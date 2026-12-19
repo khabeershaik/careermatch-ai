@@ -13,7 +13,7 @@ export default function Footer() {
           <span className="font-medium text-slate-300">CareerMatch AI</span>
           <span>• Resume &amp; Job Description Analyzer</span>
         </div>
-        <p>Phase 1 UI Foundation — FastAPI &amp; Gemini integration coming next.</p>
+        <p>Built with React, FastAPI, Supabase, and Google Gemini.</p>
       </div>
     </footer>
   );

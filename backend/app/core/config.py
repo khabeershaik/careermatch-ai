@@ -34,7 +34,10 @@ class Settings(BaseSettings):
     supabase_jwt_secret: str = ""
     supabase_jwt_audience: str = "authenticated"
     max_pdf_size_bytes: int = 5 * 1024 * 1024  # 5 MB
+    max_resume_filename_length: int = 255
+    max_job_role_length: int = 255
     min_job_description_length: int = 50
+    max_job_description_length: int = 20_000
 
     model_config = SettingsConfigDict(
         env_file=str(BACKEND_DIR / ".env"),
